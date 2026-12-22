@@ -1,0 +1,9 @@
+build/
+out/
+dist/
+.vs/
+vcpkg_installed/
+*.user
+__pycache__/
+tools/importer.ini
+beta/importer/texconv.exe

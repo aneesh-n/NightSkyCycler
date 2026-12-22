@@ -1,0 +1,9 @@
+// TEST ONLY: drastic marker sky (red/green bands) to verify the swap works in game. Not shipped.
+{
+  "id": "test_marker",
+  "name": "TEST marker sky (red/green bands)",
+  "pack": "test",
+  "tags": ["test"],
+  "lore": "NightSkyCycler TEST: marker sky active",
+  "layers": { "SkyrimGalaxy": "textures\\sky\\NightSkyCycler\\test\\marker_galaxy.dds" }
+}

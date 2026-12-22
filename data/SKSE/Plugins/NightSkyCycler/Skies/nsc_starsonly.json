@@ -1,0 +1,37 @@
+{
+ "id": "nsc_starsonly",
+ "name": "SkyCycle - Stars only",
+ "mesh": "sky\\NightSkyCycler\\stars_s16.nif",
+ "pack": "stars",
+ "license": "own",
+ "tags": [
+  "stars"
+ ],
+ "layers": {
+  "NSC_Gal": "textures\\sky\\NightSkyCycler\\nsc_black.dds",
+  "NSC_Stars": "textures\\sky\\NightSkyCycler\\s16\\atlas_c2.dds"
+ },
+ "groupTwinkle": {
+  "shapes": "NSC_Stars",
+  "mode": "levels",
+  "speed": 0.35,
+  "levels": [
+   "textures\\sky\\NightSkyCycler\\s16\\atlas_c2.dds",
+   "textures\\sky\\NightSkyCycler\\s16\\atlas_c2_l1.dds",
+   "textures\\sky\\NightSkyCycler\\s16\\atlas_c2_l2.dds",
+   "textures\\sky\\NightSkyCycler\\s16\\atlas_c2_l3.dds"
+  ]
+ },
+ "animate": [],
+ "transition": {
+  "style": "rise",
+  "fader": "rgb",
+  "seconds": 25
+ },
+ "hide": [
+  "skyrimgalaxy",
+  "skyrimstars",
+  "constellation",
+  "nsc_y_cliffs"
+ ]
+}
