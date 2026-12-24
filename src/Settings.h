@@ -50,7 +50,7 @@ namespace NSC
 		// indoors, in menus or loading) and starts after the running transition has finished.
 		std::int32_t changeUnit{ 1 };
 		std::int32_t everySeconds{ 30 };
-		std::int32_t everyMinutes{ 1 };
+		std::int32_t everyMinutes{ 3 };
 		Transition  transition{ Transition::kVisible };  // user (session 11): visible transitions by default
 		bool        notify{ false };
 		std::string fixedSky{};
