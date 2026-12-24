@@ -199,12 +199,12 @@ def build(skies):
         value_text('', 'sTonight:Runtime', 'The sky shown now. After Next / Previous the new sky arrives when you close the menu (the menu pauses the sky).'),
         value_text('Family', 'sFamily:Runtime', 'The family of the sky shown now.'),
         empty(),
-        button('Show next sky', 'Switch to the next sky. It arrives with a slow transition when you close the menu.', 'OnNextSky'),
         button('Show previous sky', 'Go back to the sky before this one.', 'OnPreviousSky'),
+        button('Show next sky', 'Switch to the next sky. It arrives with a slow transition when you close the menu.', 'OnNextSky'),
         button('Keep this sky', 'Pause the nightly rotation: the sky stays until you click again. Next / Previous still work. Ends when the game is restarted.', 'OnHoldTonight', sid='sHold:Runtime'),
         header('Hotkeys'),
-        hotkey('iKeyNext', 'Next sky', 'Switches to the next sky.'),
         hotkey('iKeyPrevious', 'Previous sky', 'Goes back to the sky before.'),
+        hotkey('iKeyNext', 'Next sky', 'Switches to the next sky.'),
         hotkey('iKeyPause', 'Pause the timed change', 'Pauses or resumes the change every N seconds / minutes (not the change by nights).'),
         header('Switches', pos=1),
         toggle('General', 'bEnabled', 'Night Sky Cycler enabled', 'Off = the plugin does nothing and your installed night sky is shown unchanged.', True),
@@ -282,7 +282,7 @@ def build(skies):
         header('Sky image', pos=1),
         slider('Look', 'fBrightness', 'Image brightness', 'Brightness of the galaxy and nebula image. 1.00 = as designed; lower = fainter. Not for "Your installed night sky", which is shown unchanged.', 1.0, 0.1, 2.0, 0.05, '{2}x'),
         header('Skies of other mods'),
-        toggle('Imported', 'bOwnStars', 'Our stars on imported skies', 'On = skies from the Sky Importer keep their galaxy image and get our crisp, twinkling stars. Off = they show the star texture of their own mod. Stars-only imports always show their own stars.', True),
+        toggle('Imported', 'bOwnStars', 'Our stars on these skies', 'On = your installed night sky and skies from the Sky Importer keep their galaxy image and get our crisp, twinkling stars. Off = they show the star texture of their own mod. Stars-only imports always show their own stars.', True),
     ]))
 
     # Transitions

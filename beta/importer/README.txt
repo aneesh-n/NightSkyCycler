@@ -55,7 +55,7 @@ key=value; the command line wins over importer.ini.
   4. In game, open Mod Configuration > Night Sky Cycler > Skies and tick "Other sky mods (imported)". It is off by
      default, so nothing imported shows until you do. Its own page has one box per imported sky.
      Imported skies get Night Sky Cycler's twinkling stars. To see the stars of the original mod instead, untick "Our
-     stars on imported skies" on the Stars and look page.
+     stars on these skies" on the Stars and look page.
 
 Run it again whenever you add or remove a sky mod. It rebuilds the output folder from scratch.
 

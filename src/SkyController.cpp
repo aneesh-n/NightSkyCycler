@@ -332,7 +332,7 @@ namespace NSC
 		auto&                      st = Settings::Get();
 		std::vector<const SkyDef*> out;
 		for (auto& s : SkyLibrary::Get().Skies()) {
-			if (s.id != "nsc_starsonly" && st.IsPackEnabled(s.pack) && st.IsSkyEnabled(s.id)) {
+			if (s.id != "nsc_starsonly" && s.id != "installed_off" && st.IsPackEnabled(s.pack) && st.IsSkyEnabled(s.id)) {
 				out.push_back(&s);
 			}
 		}
@@ -401,7 +401,8 @@ namespace NSC
 
 		auto installed = lib.Find("installed");
 		if (!st.enabled) {
-			return installed;
+			const auto off = lib.Find("installed_off");
+			return off ? off : installed;
 		}
 		auto pool = Eligible();
 		if (pool.empty()) {
@@ -1018,7 +1019,8 @@ namespace NSC
 			} else if (s.name.starts_with("nsc_vstars")) {
 				bright = st.starBrightness;  // imported star layers: 1.00 = as their mod made them
 			}
-			const float dk = DipFactor();  // session 16: fade for switches to / from imported skies
+			const bool starLayer = ourStar || s.name.starts_with("nsc_vstars");
+			const float dk = dip.mix && starLayer && dip.van && !dip.van->mesh.empty() ? 1.0f : DipFactor();  // session 16: fade for switches to / from imported skies
 			c.red *= bright * dk;
 			c.green *= bright * dk;
 			c.blue *= bright * dk;
@@ -1124,6 +1126,49 @@ namespace NSC
 		return ours ? a_slot.baseBlend : c;
 	}
 
+	// Our skies <-> the installed sky: its shapes and ours are separate, so both show during the change, one fading in
+	// while the other fades out (never through black). Ours stays applied until it is gone.
+	void SkyController::UpdateMix(float a_dt)
+	{
+		const bool  down = MixRank(dip.target) < MixRank(applied);
+		const float step = std::clamp(a_dt, 0.0f, 0.1f) / std::max(dip.seconds, 1.0f);
+		dip.level = std::clamp(dip.level + (down ? -step : step), 0.0f, 1.0f);
+		if (down ? dip.level > 0.0f : dip.level < 1.0f) {
+			return;
+		}
+		const auto van = dip.van;
+		EndMix();
+		if (down) {
+			EndTransition();
+			Apply(*van);
+			appliedSlot = dip.slot;
+		}
+		logger::info("cross-fade done ({})", applied ? applied->id : "?");
+	}
+
+	// 0 = the untouched installed sky, 1 = the installed galaxy with our stars, 2 = a sky on our mesh, -1 = no cross-fade
+	int SkyController::MixRank(const SkyDef* a_sky)
+	{
+		if (!a_sky) {
+			return -1;
+		}
+		if (a_sky->id == "installed" || a_sky->id == "installed_off") {
+			return a_sky->mesh.empty() ? 0 : 1;
+		}
+		return a_sky->mesh.empty() ? -1 : 2;
+	}
+
+	void SkyController::EndMix()
+	{
+		dip.active = false;
+		dip.mix = false;
+		for (auto& s : shapes) {  // back to what the applied sky hides
+			if (s.mesh.empty() && applied) {
+				s.geometry->SetAppCulled(std::ranges::any_of(applied->hide, [&](auto& h) { return s.name.starts_with(h); }));
+			}
+		}
+	}
+
 	void SkyController::UpdateDip(float a_dt, bool a_hidden)
 	{
 		const float rate = 2.0f / std::max(dip.seconds, 1.0f);  // half the time out, half in
@@ -1156,7 +1201,9 @@ namespace NSC
 	{
 		// vanilla sky shapes (imported skies show on them): rgb x dip factor on top of what the engine wrote. When
 		// no dip runs, our last write is undone once, so the engine's value stands as before.
-		const float k = DipFactor();
+		const auto  shows = [](const SkyDef* a_sky, const std::string& a_name) {
+			return a_sky && std::ranges::none_of(a_sky->hide, [&](auto& h) { return a_name.starts_with(h); });
+		};
 		for (auto& s : shapes) {
 			if (!s.mesh.empty() || !s.property) {
 				continue;
@@ -1169,6 +1216,12 @@ namespace NSC
 					s.haveBase = false;
 				}
 				continue;
+			}
+			float k = DipFactor();
+			if (dip.mix) {
+				const bool a = shows(applied, s.name), b = shows(dip.van, s.name);
+				s.geometry->SetAppCulled(!a && !b);
+				k = a && b ? 1.0f : a ? k : 1.0f - k;
 			}
 			s.baseBlend = base;
 			s.haveBase = true;
@@ -1362,10 +1415,32 @@ namespace NSC
 			dip.slot = slot;
 			if (hidden) {
 				logger::info("dip fade: stars not visible -> applied at once");
+				if (dip.mix) {
+					EndMix();
+				}
 				dip.active = false;
+			} else if (dip.mix) {
+				UpdateMix(frameDt);
 			} else {
 				UpdateDip(frameDt, hidden);
 			}
+		} else if (want != applied && !hidden && tmode == Transition::kVisible && MixRank(applied) >= 0 && MixRank(want) >= 0 &&
+				   MixRank(applied) != MixRank(want)) {
+			const auto  prev = applied;
+			const bool  up = MixRank(want) > MixRank(prev);
+			const float seconds = std::max(kMinTransitionSeconds, Settings::Get().transitionSeconds);
+			starsAnimate = !prev->mesh.empty() && !want->mesh.empty();  // both with our star layers: those fade by themselves
+			if (up) {
+				EndTransition();
+				Apply(*want);
+				appliedSlot = slot;
+			} else if (starsAnimate) {
+				PlanStars(*want);
+			}
+			dip = { true, want, up ? 0.0f : 1.0f, seconds, slot };
+			dip.van = up ? prev : want;
+			dip.mix = true;
+			logger::info("cross-fade: [{}] -> [{}] over {:.0f} s", prev->id, want->id, seconds);
 		} else if (want != applied && !hidden && tmode == Transition::kVisible && NeedsDip(applied, want)) {
 			dip = { true, want, 1.0f, std::max(kMinTransitionSeconds, Settings::Get().transitionSeconds), slot };
 			logger::info("dip fade: [{}] -> [{}] over {:.0f} s (fade out, swap, fade in)", applied->id, want->id, dip.seconds);
@@ -1541,7 +1616,7 @@ namespace NSC
 	std::string SkyController::CurrentSkyName() const
 	{
 		std::scoped_lock l(StateLock(), nameLock);
-		return !Settings::Get().enabled && currentId == "installed" ? std::string(kOffText) : currentName;
+		return !Settings::Get().enabled && currentId.starts_with("installed") ? std::string(kOffText) : currentName;
 	}
 
 	std::string SkyController::CurrentSkyId() const

@@ -121,10 +121,15 @@ namespace NSC
 			float         level{ 1.0f };
 			float         seconds{ 15.0f };  // whole out + in
 			std::int64_t  slot{ 0 };
+			const SkyDef* van{ nullptr };  // mix: the side with the game's own galaxy shape
+			bool mix{ false };  // cross-fade our shapes <-> the installed sky's shapes; level = share of ours
 		} dip;
 		float DipFactor() const { return dip.active ? dip.level * dip.level * (3.0f - 2.0f * dip.level) : 1.0f; }
 		void  UpdateDip(float a_dt, bool a_hidden);
 		void  WriteVanillaFade();
+		void UpdateMix(float a_dt);
+		static int MixRank(const SkyDef* a_sky);
+		void EndMix();
 
 		// session 16b: star layers cross-fade. 0 = our catalogue stars (nsc_stars*), 1/2 = NSC_VStarsA/B (copies of the
 		// vanilla star sphere: imported skies' star texture). Each weight moves to its target over the transition time,

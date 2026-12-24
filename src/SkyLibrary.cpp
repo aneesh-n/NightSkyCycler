@@ -245,6 +245,20 @@ namespace NSC
 			for (auto& s : fresh) {
 				UseOwnStars(s, fresh);
 			}
+			// the installed sky: its own galaxy shape with our stars; "installed_off" = untouched, for the switched-off mod
+			const auto inst = std::ranges::find(fresh, "installed"sv, &SkyDef::id);
+			const auto ours = std::ranges::find_if(fresh, [](const SkyDef& a_s) {
+				return !a_s.mesh.empty() && std::ranges::any_of(a_s.layers, [](auto& l) { return l.first.starts_with("nsc_stars"); });
+			});
+			if (inst != fresh.end() && ours != fresh.end()) {
+				SkyDef off = *inst;
+				off.id = "installed_off";
+				inst->mesh = ours->mesh;
+				inst->hide = { "skyrimstars", "nsc_gal", "nsc_y_" };
+				std::ranges::copy_if(ours->layers, std::back_inserter(inst->layers), [](auto& l) { return l.first.starts_with("nsc_stars"); });
+				std::ranges::copy_if(ours->anims, std::back_inserter(inst->anims), [](auto& a) { return a.isTwinkle; });
+				fresh.push_back(std::move(off));
+			}
 		}
 
 		{
