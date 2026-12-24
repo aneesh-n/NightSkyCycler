@@ -52,7 +52,10 @@ key=value; the command line wins over importer.ini.
        Otherwise it goes to the folder output\Night Sky Cycler - Imported Skies next to "Sky Importer.py".
             Vortex: zip that folder and install the zip, then set the rule "load after Night Sky Cycler".
      It carries its own MCM pages (Night Sky Cycler's skies + yours). That is why it has to win over Night Sky Cycler.
-  4. In game, the MCM has a new page, "Other sky mods (imported)", with one box per imported sky.
+  4. In game, open Mod Configuration > Night Sky Cycler > Skies and tick "Other sky mods (imported)". It is off by
+     default, so nothing imported shows until you do. Its own page has one box per imported sky.
+     Imported skies get Night Sky Cycler's twinkling stars. To see the stars of the original mod instead, untick "Our
+     stars on imported skies" on the Stars and look page.
 
 Run it again whenever you add or remove a sky mod. It rebuilds the output folder from scratch.
 
