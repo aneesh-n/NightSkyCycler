@@ -47,6 +47,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -133,6 +134,10 @@ def is_sky_name(inner):
         or low.endswith(".png") and "/rawdata/" in "/" + low
 
 
+def is_ours(name):
+    return re.sub(r"[ _-]", "", name.lower()).startswith("nightskycycler")
+
+
 def gather(mod_dirs, src_dirs):
     srcs = []
     for mods in mod_dirs:
@@ -140,7 +145,7 @@ def gather(mod_dirs, src_dirs):
             continue
         for d in sorted(os.listdir(mods)):
             p = os.path.join(mods, d)
-            if os.path.isdir(p) and not d.lower().replace(" ", "").startswith("nightskycycler"):
+            if os.path.isdir(p) and not is_ours(d):
                 s = Source("mo2", p, d)
                 s.files = [x for x in walk(p) if is_sky_name(x[0])]
                 if s.files:
@@ -148,10 +153,14 @@ def gather(mod_dirs, src_dirs):
     for dd in src_dirs:
         if not os.path.isdir(dd):
             continue
-        for f in sorted(os.listdir(dd)):
+        names = [f for f in sorted(os.listdir(dd)) if not is_ours(f)]
+        arcs = [os.path.join(dd, f) for f in names if f.lower().endswith(ARCH_EXT) and os.path.isfile(os.path.join(dd, f))]
+        with ThreadPoolExecutor(6) as ex:              # only the file lists are read
+            listed = dict(zip(arcs, ex.map(list_archive, arcs)))
+        for f in names:
             p = os.path.join(dd, f)
-            if os.path.isfile(p) and f.lower().endswith(ARCH_EXT):
-                lst = list_archive(p)
+            if p in listed:
+                lst = listed[p]
                 s = Source("archive", p, mod_name_from_archive(f))
                 s.files = [x for x in lst if is_sky_name(x[0])]
                 if s.files:
@@ -167,6 +176,7 @@ def gather(mod_dirs, src_dirs):
 def variants(src, report):
     """-> list of dict(mod, label, layers={layer: (inner, size, kind)}) for one source."""
     groups = {}
+    other = 0
     for inner, size in src.files:
         norm = inner.replace("\\", "/")
         low = norm.lower()
@@ -186,9 +196,11 @@ def variants(src, report):
             if lay not in g or g[lay][1] < size:          # largest resolution tier wins
                 g[lay] = (inner, size, "dds")
         elif OTHER_SKY.search(base):
-            report.append(f"  - not a swappable night-sky layer: {inner}")
+            other += 1
         else:
             report.append(f"  - unknown sky file, skipped: {inner}")
+    if other:
+        report.append(f"  - {other} other sky files left out (moons, clouds, auroras, sun, constellations)")
     # STR-style mods keep galaxy and stars in sibling option trees (Main/Nebula/4K, Main/Stars/bigandsmall/4K):
     # each tree is its own variant, which is what we want (one sky per option).
     out = []
