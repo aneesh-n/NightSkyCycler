@@ -220,7 +220,7 @@ def build(skies):
     pages.append(page('Rotation', drivers(G_FIXED, G_POS, G_NOTFIXED, G_SEC, G_MIN, G_NIGHT) + [
         header('Order'),
         enum('General', 'iMode', 'Order', 'In order = the list order. Random = every sky once before any repeats. Seasonal = favours skies whose object is best seen in that month of the real sky (the Skyrim months follow ours). Always the same = one sky (use the button below). Positional = by place (list in the INI). Pure random = may repeat.', 2, MODES),
-        only_if(G_NOTFIXED, enum('General', 'iChangeUnit', 'Change the sky in', 'Seconds or minutes = real time: each sky stays fully visible this long, counted after its transition (menus and loading do not count). Nights = in-game nights; the change happens at midday.', 1, UNITS)),
+        only_if(G_NOTFIXED, enum('General', 'iChangeUnit', 'Change the sky in', 'Seconds or minutes = real time: each sky stays fully visible this long, counted after its transition and only while the night sky is visible (by day, indoors and in menus the timer waits, then goes on where it stopped). Nights = in-game nights; the change happens at midday.', 1, UNITS)),
         only_if(G_SEC, slider('General', 'iEverySeconds', 'Change the sky every', 'Real seconds each sky stays (10 to 60). For longer, choose Minutes.', 30, 10, 60, 1, '{0} seconds', integer=True)),
         only_if(G_MIN, slider('General', 'iEveryMinutes', 'Change the sky every', 'Real minutes each sky stays (1 to 120).', 1, 1, 120, 1, '{0} minutes', integer=True)),
         only_if(G_NIGHT, slider('General', 'iNightsPerSky', 'Change the sky every', 'In-game nights each sky stays (1 to 30).', 1, 1, 30, 1, '{0} night(s)', integer=True)),
@@ -271,7 +271,7 @@ def build(skies):
     pages.append(page('Stars and look', drivers(G_TWINKLE) + [
         header('Stars'),
         toggle('Twinkle', 'bEnabled', 'Twinkle', 'Stars shimmer. Off = steady stars.', True),
-        only_if(G_TWINKLE, slider('Twinkle', 'fDepth', 'Twinkle strength', 'How far a star dims when it twinkles. 1.00 = as designed (gentle); 1.35 = the stronger twinkle of earlier versions; 0 = steady.', 1.0, 0.0, 2.0, 0.05, '{2}x')),
+        only_if(G_TWINKLE, slider('Twinkle', 'fDepth', 'Twinkle strength', 'How far a star dims when it twinkles. 1.00 = as designed; about 1.15 = as strong as in the first versions; 0 = steady.', 1.0, 0.0, 2.0, 0.05, '{2}x')),
         only_if(G_TWINKLE, slider('Twinkle', 'fShare', 'Twinkling stars', 'Share of the stars that twinkle; the rest shine steadily. Which stars is random (in steps of 12.5 %).', 100.0, 0.0, 100.0, 12.5, '{1}%')),
         slider('Stars', 'fBrightness', 'Star brightness', 'Brightness of the stars. 1.00 = as designed; 1.18 = as bright as earlier versions.', 1.0, 0.1, 2.0, 0.05, '{2}x'),
         slider('Stars', 'fDensity', 'Star density', 'Share of the fainter catalogue stars (magnitude 6.5 to 8.5) shown. The stars you can see with the naked eye always stay. Random, in steps of 12.5 %.', 100.0, 0.0, 100.0, 12.5, '{1}%'),

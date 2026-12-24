@@ -33,7 +33,7 @@ Function HoldTonight(bool a_hold) Global Native
 bool Function IsHeld() Global Native
 ; Rescan Skies\*.json (and textures\sky\NightSkyCycler\custom\*.json), then ReloadSettings.
 Function ReloadSkies() Global Native
-; Plugin version "0.9.0" for the credits line. Doubles as the probe: the function does not exist in an old DLL.
+; Plugin version (from CMakeLists.txt) for the credits line. Doubles as the probe: the function does not exist in an old DLL.
 string Function GetVersion() Global Native
 ; Writes a line to NightSkyCycler.log ("mcm: <text>").
 Function Log(string a_msg) Global Native

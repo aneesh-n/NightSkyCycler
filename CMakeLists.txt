@@ -12,7 +12,8 @@
 
 cmake_minimum_required(VERSION 3.24)
 
-project(NightSkyCycler VERSION 0.9.4 LANGUAGES CXX)
+# The ONLY place the version is written: the DLL, log, MCM, packages, readme and Nexus page all take it from here.
+project(NightSkyCycler VERSION 0.9.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

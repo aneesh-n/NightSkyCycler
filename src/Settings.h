@@ -46,8 +46,8 @@ namespace NSC
 		Mode        mode{ Mode::kSequential };   // release default: In order (user, session 9)
 		std::int32_t nightsPerSky{ 1 };
 		// "Change the sky every <n> <unit>" (user, session 16): iChangeUnit 0 = seconds (real, min 10), 1 = minutes
-		// (real), 2 = nights (in-game, iNightsPerSky). Real time counts only while the sky updates (not in menus or
-		// loading) and starts after the running transition has finished.
+		// (real), 2 = nights (in-game, iNightsPerSky). Real time counts only while the night sky is visible (not by day,
+		// indoors, in menus or loading) and starts after the running transition has finished.
 		std::int32_t changeUnit{ 1 };
 		std::int32_t everySeconds{ 30 };
 		std::int32_t everyMinutes{ 1 };

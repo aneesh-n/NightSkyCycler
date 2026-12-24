@@ -22,9 +22,10 @@ namespace NSC
 		constexpr float kMaxStripStep = 0.02f;          // max brightness difference between neighbouring strips
 		constexpr float kHurrySeconds = 3.0f;           // a new request mid-transition finishes the running one this fast
 		// session 17 (user): "decrease some of the star brightness and twinkling a bit for the default 1 setting".
-		// MCM 1.00 = these; the old look = brightness 1.18, twinkle strength 1.35.
+		// MCM 1.00 = these; the old look = brightness 1.18, twinkle strength 1.13.
 		constexpr float kStarBrightBase = 0.85f;        // our point stars (not the imported star layers)
-		constexpr float kTwinkleBase = 0.75f;           // levels twinkle: deepest level (45 %) no longer reached at 1.00
+		constexpr float kTwinkleBase = 0.90f;           // 0.75 was a bit too weak (user); the deepest level (45 %) shows briefly
+		constexpr float kSkySeenAlpha = 0.15f;          // star alpha above which the night sky counts as visible (timer, labels)
 
 		// session 17: which of the 8 random star groups of a set stay (density) / twinkle (share). Two different
 		// orders, so thinning and steadying do not pick the same stars.
@@ -35,6 +36,12 @@ namespace NSC
 		{
 			const int n = static_cast<int>(std::lround(a_percent / 12.5f));
 			return a_rank[((a_group % 8) + 8) % 8] < n;
+		}
+
+		std::filesystem::path StatePath()
+		{
+			auto dir = logger::log_directory();
+			return dir ? *dir / "NightSkyCycler.state" : std::filesystem::path{};
 		}
 
 		std::string Lower(std::string a_s)
@@ -443,6 +450,43 @@ namespace NSC
 		}
 		// +0.5: the "night" runs noon to noon, so the swap happens at midday when no stars are visible.
 		return static_cast<std::int64_t>(std::floor((days + 0.5) / st.nightsPerSky));
+	}
+
+	// With a timed change (seconds / minutes) the rotation moves only through the timer and Next / Previous, never with
+	// the in-game date: otherwise every new day skips a sky nobody saw. The slot last shown is kept in a small file in
+	// the SKSE log folder, so the next game session goes on from there too (nothing goes into the save).
+	bool SkyController::TimedRotation() const
+	{
+		auto& st = Settings::Get();
+		return st.mode != Mode::kFixed && st.RealCycleSeconds() > 0.0f && st.debugCycleHours <= 0.0f;
+	}
+
+	void SkyController::KeepPlace()
+	{
+		const bool timed = TimedRotation();
+		const auto day = DaySlot();
+		if (!lastDaySlot) {
+			if (std::int64_t slot = 0; timed && !held.load() && std::ifstream(StatePath()) >> slot) {
+				userOffset.fetch_add(static_cast<int>(slot - day));
+				savedSlot = slot;
+				logger::info("rotation: continues at slot {} (last session)", slot);
+			}
+		} else if (timed && !held.load() && day != *lastDaySlot) {  // held: Hold(false) folds the days in
+			userOffset.fetch_add(static_cast<int>(*lastDaySlot - day));
+			logger::info("rotation: date changed (day slot {} -> {}), sky order stays where it was", *lastDaySlot, day);
+		}
+		lastDaySlot = day;
+	}
+
+	void SkyController::SavePlace(std::int64_t a_slot)
+	{
+		if (!TimedRotation() || savedSlot == a_slot) {
+			return;
+		}
+		savedSlot = a_slot;
+		if (std::ofstream f(StatePath(), std::ios::trunc); !(f << a_slot << '\n')) {
+			logger::warn("rotation: could not save the place in the sky order");
+		}
 	}
 
 	const SkyDef* SkyController::Choose(std::int64_t& a_slotOut, bool a_commit) const
@@ -1364,20 +1408,26 @@ namespace NSC
 			auto cell = pc ? pc->GetParentCell() : nullptr;
 			return cell && cell->IsInteriorCell();
 		}();
+		KeepPlace();
+		const bool  seen = a_stars->alpha > kSkySeenAlpha && !indoors;
 		const auto  tickNow = std::chrono::steady_clock::now();
 		const float frameDt = std::chrono::duration<float>(tickNow - lastTick).count();
 		{
 			// Timed change (MCM "Change the sky every N seconds / minutes"). Counts only while this hook runs (a gap
 			// over 1 s = menu, loading or pause: not counted) and only while no transition runs, so every sky stays
-			// fully visible for the chosen time.
+			// fully visible for the chosen time. By day and indoors the timer stands still and goes on from the same
+			// second when the sky is back (user: no sky may pass unseen).
 			const auto  now = tickNow;
 			const float dt = frameDt;
 			lastTick = now;
 			const float secs = Settings::Get().mode == Mode::kFixed ? 0.0f : Settings::Get().RealCycleSeconds();
-			if (secs <= 0.0f || paused || held.load() || trans.active || dip.active || indoors) {  // session 24: Keep this sky stops the timer too
+			if (secs <= 0.0f || paused || held.load() || trans.active || dip.active) {  // session 24: Keep this sky stops the timer too
 				cycleElapsed = 0.0f;
 			} else {
-				if (dt > 0.0f && dt < 1.0f) {
+				// "Unseen" swaps: the next sky is already chosen and waits for the day, so the timer waits too
+				const bool   unseen = Settings::Get().transition == Transition::kInvisible;
+				std::int64_t s = 0;
+				if (seen && dt > 0.0f && dt < 1.0f && !(unseen && Choose(s) != applied)) {
 					cycleElapsed += dt;
 				}
 				if (cycleElapsed >= secs && Eligible().size() < 2) {
@@ -1386,7 +1436,11 @@ namespace NSC
 					cycleElapsed = 0.0f;
 					lastRealSwitch = now;
 					logger::info("timed change: {:.0f} s passed", secs);
-					RequestNext("auto-cycle");
+					if (unseen) {
+						userOffset.fetch_add(1);  // no forced re-apply: that would cut to the new sky in plain view
+					} else {
+						RequestNext("auto-cycle");
+					}
 				}
 			}
 		}
@@ -1449,11 +1503,17 @@ namespace NSC
 				}
 				Apply(*want);
 				appliedSlot = slot;
+				if (prev && prev != want) {
+					cycleElapsed = 0.0f;  // a sky swapped in by day gets its full time at night
+				}
 				if (from) {
 					StartTransition(*want, from);
 					trans.fromSky = prev;
 				}
 			}
+		}
+		if (want == applied) {
+			SavePlace(slot);
 		}
 		if (trans.active && Settings::Get().verbose && std::chrono::steady_clock::now() - lastTransLog > std::chrono::seconds(2)) {
 			lastTransLog = std::chrono::steady_clock::now();
@@ -1498,7 +1558,7 @@ namespace NSC
 		}
 
 		// session 18 (user): "Sky: <name>" on every sky change, once the stars are visible (a daytime swap shows at dusk)
-		if (!labelPendingId.empty() && applied == want && want && want->id == labelPendingId && !hidden && a_stars->alpha > 0.15f) {
+		if (!labelPendingId.empty() && applied == want && want && want->id == labelPendingId && seen) {
 			if (Settings::Get().notifySwitch) {
 				RE::SendHUDMessage::ShowHUDMessage(labelPendingText.c_str());
 				notifiedSlot = appliedSlot;   // no second "tonight" message for the same sky
@@ -1509,7 +1569,7 @@ namespace NSC
 		}
 
 		// "Tonight's sky" notice the first time the stars fade in for this sky.
-		if (Settings::Get().notify && applied == want && !hidden && notifiedSlot != appliedSlot && a_stars->alpha > 0.15f) {
+		if (Settings::Get().notify && applied == want && seen && notifiedSlot != appliedSlot) {
 			notifiedSlot = appliedSlot;
 			std::string msg = want->lore.empty() ? DisplayName(want->name) : want->lore;
 			RE::SendHUDMessage::ShowHUDMessage(msg.c_str());

@@ -70,6 +70,9 @@ namespace NSC
 		void              Capture(RE::NiNode* a_root);
 		void              AttachMeshes(RE::NiNode* a_root);
 		std::int64_t      DaySlot() const;  // the day-based rotation slot (no user offset)
+		bool              TimedRotation() const;  // changes by real time (seconds / minutes), not by nights
+		void              KeepPlace();            // timed: cancel date changes; first call: resume the last session's slot
+		void              SavePlace(std::int64_t a_slot);
 		const SkyDef*     Choose(std::int64_t& a_slotOut, bool a_commit = true) const;  // a_commit false = no side effects
 		std::vector<const SkyDef*> Eligible() const;
 		bool              Apply(const SkyDef& a_sky);
@@ -146,6 +149,8 @@ namespace NSC
 		std::atomic<bool> rescan{ false };
 		std::atomic<bool> held{ false };
 		std::atomic<std::int64_t> heldBase{ 0 };   // DaySlot() when the hold started
+		std::optional<std::int64_t> lastDaySlot;   // DaySlot() at the previous update
+		std::optional<std::int64_t> savedSlot;     // what the state file holds
 		bool              paused{ false };
 		std::chrono::steady_clock::time_point lastRealSwitch{ std::chrono::steady_clock::now() };
 		std::chrono::steady_clock::time_point lastTick{ std::chrono::steady_clock::now() };
