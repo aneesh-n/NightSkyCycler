@@ -34,8 +34,10 @@ namespace NSC
 
 		// Thread-safe requests (Papyrus / hotkeys / messaging). a_source is only for the log ("mcm", "hotkey", ...).
 		void RequestReapply() { forceApply.store(true); }
-		void RequestNext(std::string_view a_source);
-		void RequestPrevious(std::string_view a_source);
+		void RequestNext(std::string_view a_source) { Step(1, a_source); }
+		void RequestPrevious(std::string_view a_source) { Step(-1, a_source); }
+		void ReloadSettings();  // re-read the INI files; the sky that is up stays if it is still allowed
+		void ResetSession();    // "Reset to defaults": ends Keep this sky, the timer pause and Next / Previous steps
 		void TogglePause() { pauseToggles.fetch_add(1); }
 		void RequestRescan() { rescan.store(true); forceApply.store(true); }  // reload Skies\*.json on the render thread
 		// "keep this sky tonight": the automatic (day-based) rotation stops; Next / Previous still move the sky and
@@ -45,6 +47,8 @@ namespace NSC
 		// The sky the rotation wants now (= what shows once the game runs again, e.g. after closing the MCM).
 		// Papyrus thread: takes StateLock.
 		std::string TargetSkyName() const;
+		std::string TargetSkyId() const;
+		std::string PlaceName() const;  // "By place": the hold (capital) or land the player is in
 
 		std::string CurrentSkyName() const;
 		std::string CurrentSkyId() const;
@@ -73,7 +77,10 @@ namespace NSC
 		bool              TimedRotation() const;  // changes by real time (seconds / minutes), not by nights
 		void              KeepPlace();            // timed: cancel date changes; first call: resume the last session's slot
 		void              SavePlace(std::int64_t a_slot);
-		const SkyDef*     Choose(std::int64_t& a_slotOut, bool a_commit = true) const;  // a_commit false = no side effects
+		const SkyDef*     Choose(std::int64_t& a_slotOut) const;
+		void              Step(int a_dir, std::string_view a_source);
+		void              KeepSky();
+		void              UpdatePlace();
 		std::vector<const SkyDef*> Eligible() const;
 		bool              Apply(const SkyDef& a_sky);
 		RE::NiSourceTexture* LoadTexture(const std::string& a_path);
@@ -145,6 +152,10 @@ namespace NSC
 		std::string       labelPendingText;
 		std::atomic<bool> forceApply{ true };
 		std::atomic<int>  userOffset{ 0 };
+		std::atomic<int>  stepOffset{ 0 };     // Next / Previous in "Always the same" and "By place"
+		std::string       targetId;            // the sky last shown or asked for (KeepSky)
+		std::string       placeWorld, placeHold, placeLand;  // "By place": worldspace, nearest hold capital, outermost worldspace
+		int               lastMonth{ -1 };
 		std::atomic<int>  pauseToggles{ 0 };
 		std::atomic<bool> rescan{ false };
 		std::atomic<bool> held{ false };

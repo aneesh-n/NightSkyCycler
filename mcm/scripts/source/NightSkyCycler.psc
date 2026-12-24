@@ -23,7 +23,7 @@ Function ReloadSettings() Global Native
 int Function GetSkyCount() Global Native
 
 ; ---- MCM v2 natives (all registered by src/Papyrus.cpp) ----
-; Family (sky.json "pack") of the sky now shown, e.g. "milkyway".
+; Family (sky.json "pack") of the sky GetTargetSkyName names, e.g. "galaxies".
 string Function GetCurrentFamily() Global Native
 ; Index access to the loaded skies (0 .. GetSkyCount()-1), for the "Always show" menu. Id is lower case.
 string Function GetSkyIdAt(int a_index) Global Native
@@ -39,3 +39,10 @@ string Function GetVersion() Global Native
 Function Log(string a_msg) Global Native
 ; Name of the sky the rotation wants now (= what arrives once the game runs again, e.g. after the menu closes).
 string Function GetTargetSkyName() Global Native
+string Function GetTargetSkyId() Global Native
+; User values that differ from the defaults (MCM\Config\NightSkyCycler\settings.ini): "<key>:<Section>=<default>".
+string[] Function GetChangedSettings() Global Native
+; Ends "Keep this sky", the timer pause and the Next / Previous steps of "Always the same" and "By place".
+Function ResetSession() Global Native
+; "By place": the place the player is in ("Whiterun hold", or the worldspace outside Tamriel).
+string Function GetPlace() Global Native

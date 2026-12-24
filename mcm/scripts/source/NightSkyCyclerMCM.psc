@@ -18,13 +18,15 @@ Every event, button and changed value is logged to NightSkyCycler.log ("mcm: ...
 ; Group-condition drivers (config.json hiddenToggle controls read these as PropertyValueBool).
 bool Property pGrpFixed = false Auto         ; iMode = 3 (Always the same)
 bool Property pGrpPositional = false Auto    ; iMode = 4 (Positional)
-bool Property pGrpNotFixed = true Auto       ; iMode != 3
+bool Property pGrpNotFixed = true Auto       ; the sky changes with time (iMode not 3, not 4)
 bool Property pGrpAnimOn = true Auto         ; [Anim] iMode > 0
 bool Property pGrpVisibleTrans = true Auto   ; iTransition = 2 (visible)
 bool Property pGrpTwinkleOn = true Auto      ; [Twinkle] bEnabled
 bool Property pGrpEverySec = true Auto       ; not fixed and iChangeUnit = 0 (seconds)
 bool Property pGrpEveryMin = false Auto       ; not fixed and iChangeUnit = 1 (minutes)
 bool Property pGrpEveryNight = false Auto      ; not fixed and iChangeUnit = 2 (nights)
+
+bool resetAsked = false    ; "Reset to defaults" was clicked once and waits for the second click
 
 ; ---------------------------------------------------------------- logging
 
@@ -63,12 +65,18 @@ EndEvent
 
 Event OnPageSelect(string a_page)
 	L("page '" + a_page + "'")
+	resetAsked = false
+	SetModSettingString("sReload:Runtime", "Click")
 	Refresh()
 EndEvent
 
 Event OnSettingChange(string a_ID)
 	; MCM Helper has already written the value to Data\MCM\Settings\NightSkyCycler.ini.
 	L("changed " + a_ID + " = " + ValueText(a_ID))
+	resetAsked = false
+	if a_ID == "iMode:General" && GetModSettingInt(a_ID) == 3
+		SetModSettingString("sFixedSky:General", NightSkyCycler.GetTargetSkyId())   ; the sky up now stays
+	endif
 	NightSkyCycler.ReloadSettings()
 	string groupsBefore = GroupText()
 	Refresh()
@@ -88,12 +96,13 @@ EndFunction
 Function Refresh()
 	int mode = GetModSettingInt("iMode:General")
 	pGrpFixed = mode == 3
-	pGrpNotFixed = mode != 3
+	bool rotates = mode != 3 && mode != 4
+	pGrpNotFixed = rotates
 	pGrpPositional = mode == 4
 	int unit = GetModSettingInt("iChangeUnit:General")
-	pGrpEverySec = mode != 3 && unit == 0
-	pGrpEveryMin = mode != 3 && unit == 1
-	pGrpEveryNight = mode != 3 && unit == 2
+	pGrpEverySec = rotates && unit == 0
+	pGrpEveryMin = rotates && unit == 1
+	pGrpEveryNight = rotates && unit == 2
 	pGrpAnimOn = false ; session 18: no Animation page (no released sky has image animations)
 	pGrpVisibleTrans = GetModSettingInt("iTransition:General") == 2
 	pGrpTwinkleOn = GetModSettingBool("bEnabled:Twinkle")
@@ -117,6 +126,14 @@ Function Refresh()
 		SetModSettingString("sHold:Runtime", "Kept (click to resume)")
 	else
 		SetModSettingString("sHold:Runtime", "Click")
+	endif
+	if resetAsked
+		SetModSettingString("sReset:Runtime", "Click again to reset")
+	else
+		SetModSettingString("sReset:Runtime", "Click")
+	endif
+	if mode == 4
+		SetModSettingString("sPlace:Runtime", NightSkyCycler.GetPlace())
 	endif
 	string fixedId = GetModSettingString("sFixedSky:General")
 	string fixedName = "(none: use the button)"
@@ -163,7 +180,7 @@ Function OnHoldTonight()
 EndFunction
 
 Function OnFixCurrent()
-	string id = NightSkyCycler.GetCurrentSkyId()
+	string id = NightSkyCycler.GetTargetSkyId()   ; also right after Next / Previous in this menu
 	if id == ""
 		L("button: always show current: no current sky")
 		return
@@ -179,6 +196,7 @@ EndFunction
 Function OnReloadSkies()
 	L("button: reload sky list")
 	NightSkyCycler.ReloadSkies()
+	SetModSettingString("sReload:Runtime", "Done when you close the menu")
 	Refresh()
 	RefreshMenu()
 EndFunction
@@ -206,34 +224,42 @@ Function SetList(string a_section, string a_prefix, string a_csv, bool a_value)
 	RefreshMenu()
 EndFunction
 
-; Reset the settings of these pages. Per-family / per-sky boxes are reset with the Enable buttons.
+; Every setting back to its default. No ShowMessage here: in VR that dialog came back "cancelled" at once (0.9.5 test), so
+; the button asks for a second click instead. The defaults come from settings.ini (written by gen_config.py), the DLL lists
+; what differs from them: nothing to keep in step by hand.
 Function OnResetDefaults()
-	if !ShowMessage("Reset every Night Sky Cycler setting to its default? (Family and sky boxes stay as they are.)", true)
-		L("button: reset to defaults cancelled")
+	if !resetAsked
+		resetAsked = true
+		L("button: reset to defaults, first click")
+		Refresh()
+		RefreshMenu()
 		return
 	endif
-	SetModSettingBool("bEnabled:General", true)
-	SetModSettingInt("iMode:General", 2)
-	SetModSettingInt("iNightsPerSky:General", 1)
-	SetModSettingInt("iChangeUnit:General", 0)
-	SetModSettingInt("iEverySeconds:General", 30)
-	SetModSettingInt("iEveryMinutes:General", 5)
-	SetModSettingInt("iTransition:General", 2)
-	SetModSettingString("sFixedSky:General", "")
-	SetModSettingFloat("fFavouriteWeight:Rotation", 2.0)
-	SetModSettingFloat("fBrightness:Look", 1.0)
-	SetModSettingBool("bEnabled:Twinkle", true)
-	SetModSettingFloat("fDepth:Twinkle", 1.0)
-	SetModSettingFloat("fShare:Twinkle", 100.0)
-	SetModSettingFloat("fBrightness:Stars", 1.0)
-	SetModSettingFloat("fDensity:Stars", 100.0)
-	SetModSettingFloat("fFaintDensity:Stars", 100.0)
-	SetModSettingInt("iStyle:Transition", 0)
-	SetModSettingFloat("fSeconds:Transition", 15.0)
-	SetModSettingBool("bNotifySwitch:Debug", true)
-	SetModSettingBool("bVerbose:Debug", false)
-	L("button: reset to defaults done (mode 2 In order, transition 2 visible 15 s, change every 30 s)")
+	resetAsked = false
+	string[] items = NightSkyCycler.GetChangedSettings()
+	int i = 0
+	while i < items.Length
+		int eq = StringUtil.Find(items[i], "=")
+		string id = StringUtil.Substring(items[i], 0, eq)
+		string value = ""
+		if eq + 1 < StringUtil.GetLength(items[i])
+			value = StringUtil.Substring(items[i], eq + 1)
+		endif
+		string c = StringUtil.GetNthChar(id, 0)
+		if c == "b"
+			SetModSettingBool(id, value as int != 0)
+		elseif c == "i"
+			SetModSettingInt(id, value as int)
+		elseif c == "f"
+			SetModSettingFloat(id, value as float)
+		else
+			SetModSettingString(id, value)
+		endif
+		i += 1
+	endwhile
+	NightSkyCycler.ResetSession()
 	NightSkyCycler.ReloadSettings()
+	L("button: reset to defaults done (" + items.Length + " settings)")
 	Refresh()
 	ForcePageReset()
 EndFunction

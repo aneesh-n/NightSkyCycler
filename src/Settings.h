@@ -28,7 +28,7 @@ namespace NSC
 		kSeasonal = 1,    // weighted by the in-game month (sky.json "seasons")
 		kSequential = 2,  // fixed order
 		kFixed = 3,       // always sFixedSky
-		kPositional = 4,  // sky by place: [Positions] sDefault / sWorld_<worldspace> (sky id or family)
+		kPositional = 4,  // "By place": every hold and every other land has its own sky ([Positions] can set them by hand)
 		kPureRandom = 5   // independent pick every night, repeats allowed
 	};
 
@@ -56,7 +56,7 @@ namespace NSC
 		std::string fixedSky{};
 		std::uint32_t seed{ 0x5EEDu };
 
-		// [Packs]  pack id -> enabled (all on by default; unknown packs default to on)
+		// [Packs]  pack id -> enabled (our own packs are on by default, skies of other mods off: IsPackEnabled)
 		std::unordered_map<std::string, bool> packs;
 		// [Skies]  sky id -> enabled (per-sky override, default on)
 		std::unordered_map<std::string, bool> skies;
@@ -66,16 +66,14 @@ namespace NSC
 
 		// [Debug]
 		float debugCycleHours{ 0.0f };    // >0: change sky every N game hours (test only)
-		float debugCycleSeconds{ 0.0f };  // >0: change sky every N real seconds (test only; VR friendly)
-		std::uint32_t keyNext{ 0 };       // DirectInput scan code, 0 = off (e.g. 78 = numpad +)
-		std::uint32_t keyPrevious{ 0 };   // (e.g. 74 = numpad -)
-		std::uint32_t keyPause{ 0 };      // toggles the fCycleSeconds auto-cycle (e.g. 55 = numpad *)
+		std::uint32_t keyNext{ 0 };       // SKSE key code (keyboard, 256+ mouse, 266+ gamepad), 0 = off
+		std::uint32_t keyPrevious{ 0 };
+		std::uint32_t keyPause{ 0 };      // pauses / resumes the timed change
 		bool  notifySwitch{ false };      // "Sky: <name>" HUD message on every sky change (session 23b: default off, user)
 		bool  verbose{ false };
 
 		// [Twinkle] per-group twinkle of our point stars (sky.json "groupTwinkle"); off = steady stars
 		bool  twinkle{ true };
-		float twinkleSpeed{ 1.0f };       // (unused since Phase B: speed is per sky in groupTwinkle)
 
 		// [Anim] image animations (sky.json "animate", DESIGN 9d); off = still images
 		bool  animations{ true };
@@ -83,38 +81,27 @@ namespace NSC
 		float animSpeed{ 1.0f };            // [Anim] fSpeed multiplier
 		std::unordered_map<std::string, bool> animFamilies;  // [Anim] bAnim_<family>
 		float twinkleDepth{ 1.0f };         // [Twinkle] fDepth multiplier on groupTwinkle depth (x kTwinkleBase)
-		std::int32_t twinkleGroups{ 8 };    // [Twinkle] iGroups (read, not applied yet)
 		float twinkleShare{ 100.0f };       // [Twinkle] fShare: % of our stars that twinkle (8 random groups per set; the rest steady)
 
 		// [Rotation] / [Favourites]
 		float favouriteWeight{ 2.0f };      // weight of skies with bFav_<id>=1 (session 18: 2 = a tick does something)
 		std::unordered_map<std::string, bool> favourites;
 
-		// [Look] fBrightness = rgb scale of the sky image (ring strips, NSC_Galaxy); the others are read, not applied
+		// [Look] fBrightness = rgb scale of the sky image (ring strips, NSC_Galaxy)
 		float brightness{ 1.0f };
-		float opacity{ 1.0f };
-		float saturation{ 1.0f };
-		float darkFloor{ 0.0f };
 
-		// [Stars] fBrightness = rgb scale of our point stars (NSC_Stars*, NSC_Y_*); the others are read, not applied
+		// [Imported] skies of the Sky Importer: our stars around their image instead of their star texture
+		bool  importedOwnStars{ true };
+
+		// [Stars] fBrightness = rgb scale of our point stars (NSC_Stars*, NSC_Y_*)
 		float starBrightness{ 1.0f };
 		// session 17: % shown of the fainter catalogue stars (NSC_StarsM*, mag 6.5-8.5) and of the tiny speck stars
 		// (NSC_Stars8..15); naked-eye stars (NSC_Stars0..7) always show. Steps of 12.5 % (8 random groups per set).
 		float starShare{ 100.0f };          // [Stars] fDensity
 		float speckShare{ 100.0f };         // [Stars] fFaintDensity
-		std::int32_t starDensity{ 2 };
-		std::int32_t starClarity{ 1 };
-		bool  starSpikes{ true };
-		bool  hideVanilla{ true };
 
 		// [Transition] iStyle: 0 = each sky's own style (sky.json "transition"), 1 = soft fade of the whole sky at once
 		std::int32_t transitionStyle{ 0 };
-		// [Drift] iMode  /  [Custom]  /  [Compat]  (read, not applied yet; not in the MCM)
-		std::int32_t driftMode{ 0 };
-		bool  customScan{ true };
-		bool  customSoftEdge{ true };
-		bool  compatStarsOnly{ false };
-		bool  compatOffOnCloudy{ false };
 
 		// [Positions] (iMode 4): key (lower case "default" / "world_<name>" / "hold_<name>") -> sky id or family
 		std::unordered_map<std::string, std::string> positions;
@@ -133,6 +120,10 @@ namespace NSC
 		bool IsSkyEnabled(const std::string& a_sky) const;
 		bool IsFavourite(const std::string& a_sky) const;
 		bool IsFamilyAnimated(const std::string& a_family) const;
+		// the sky changes with time (not "Always the same" / "By place")
+		bool Rotates() const { return mode != Mode::kFixed && mode != Mode::kPositional; }
+		// user values that differ from the MCM defaults, as "<key>:<Section>=<default>" (for "Reset to defaults")
+		static std::vector<std::string> ChangedFromDefault();
 		// seconds of real time between automatic changes; 0 = by nights only
 		float RealCycleSeconds() const;
 	};

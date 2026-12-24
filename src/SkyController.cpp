@@ -12,6 +12,7 @@
 
 #include "SkyController.h"
 
+#include "Rotation.h"
 #include "Settings.h"
 
 namespace NSC
@@ -51,133 +52,11 @@ namespace NSC
 			return a_s;
 		}
 
-		// splitmix64: stable across runs and platforms, so a given night always gets the same sky.
-		std::uint64_t Mix(std::uint64_t x)
-		{
-			x += 0x9E3779B97F4A7C15ull;
-			x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-			x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-			return x ^ (x >> 31);
-		}
-
-		std::vector<std::size_t> Shuffled(std::size_t n, std::uint64_t a_seed)
-		{
-			std::vector<std::size_t> v(n);
-			for (std::size_t i = 0; i < n; ++i) {
-				v[i] = i;
-			}
-			std::uint64_t s = a_seed;
-			for (std::size_t i = n; i > 1; --i) {
-				s = Mix(s);
-				std::swap(v[i - 1], v[s % i]);
-			}
-			return v;
-		}
-
 		// HUD name of a sky: our own skies are listed as "SkyCycle - <Name>" in the MCM; the label drops the prefix (user)
 		std::string DisplayName(const std::string& a_name)
 		{
 			static constexpr std::string_view kPre = "SkyCycle - ";
 			return a_name.starts_with(kPre) ? a_name.substr(kPre.size()) : a_name;
-		}
-
-		// Session 18 (user: "how does favourite work with In order? make it work with random and sequential"):
-		// the rotation cycle with favourites repeated. Each favourite appears round(weight) times per cycle (weight 1-4
-		// from the MCM, 2 by default), its copies spread evenly round the cycle. In order keeps the list order and
-		// inserts the extra copies at even distances; Random shuffles the whole cycle. Neither puts the same sky twice
-		// in a row (also across the cycle boundary when a_prevLast is given).
-		using T = const SkyDef*;
-		std::vector<T> FavouriteCycle(const std::vector<T>& a_pool, const std::function<bool(T)>& a_isFav, float a_weight,
-			bool a_shuffle, std::uint64_t a_seed, const T* a_prevLast)
-		{
-			const int  copies = std::clamp(static_cast<int>(std::lround(a_weight)), 1, 4);
-			const auto n = a_pool.size();
-			std::vector<std::pair<double, T>> keyed;
-			for (std::size_t i = 0; i < n; ++i) {
-				keyed.emplace_back(static_cast<double>(i), a_pool[i]);
-				if (copies > 1 && a_isFav(a_pool[i])) {
-					for (int j = 1; j < copies; ++j) {
-						// +0.5: an extra copy never lands on a base position (stable order, no tie)
-						keyed.emplace_back(std::fmod(i + j * static_cast<double>(n) / copies, static_cast<double>(n)) + 0.5, a_pool[i]);
-					}
-				}
-			}
-			std::ranges::stable_sort(keyed, {}, &std::pair<double, T>::first);
-			std::vector<T> cycle;
-			for (auto& [k, p] : keyed) {
-				cycle.push_back(p);
-			}
-			const auto L = cycle.size();
-			if (a_shuffle && L > 2) {
-				// Random: walk the shuffled list, each step take the first entry that differs from the previous one; the
-				// sky with the most copies left is taken first when waiting would force a repeat later.
-				auto           perm = Shuffled(L, a_seed);
-				std::vector<T> left;
-				for (auto i : perm) {
-					left.push_back(cycle[i]);
-				}
-				std::unordered_map<T, int> count;
-				for (auto p : left) {
-					++count[p];
-				}
-				std::vector<T> out;
-				T              prev = nullptr;
-				while (!left.empty()) {
-					const int R = static_cast<int>(left.size());
-					T         most = nullptr;
-					for (auto p : left) {   // first in shuffled order among the most copies (deterministic)
-						if (!most || count[p] > count[most]) {
-							most = p;
-						}
-					}
-					std::size_t pick = left.size();
-					if (most && most != prev && 2 * count[most] > R) {
-						pick = static_cast<std::size_t>(std::ranges::find(left, most) - left.begin());
-					} else {
-						for (std::size_t i = 0; i < left.size(); ++i) {
-							if (left[i] != prev) {
-								pick = i;
-								break;
-							}
-						}
-					}
-					if (pick == left.size()) {
-						pick = 0;   // only the previous sky is left: a repeat cannot be avoided
-					}
-					prev = left[pick];
-					--count[prev];
-					out.push_back(prev);
-					left.erase(left.begin() + static_cast<std::ptrdiff_t>(pick));
-				}
-				cycle = std::move(out);
-				// round boundary: the first sky must differ from the last one of the round before. The last entry is never
-				// moved, so that round's last (computed without its own a_prevLast) stays the same.
-				if (a_prevLast && cycle[0] == *a_prevLast) {
-					for (std::size_t j = 1; j + 1 < L; ++j) {
-						if (cycle[j] != cycle[0] && cycle[j] != cycle[1] && cycle[j - 1] != cycle[0] && cycle[j + 1] != cycle[0]) {
-							std::swap(cycle[0], cycle[j]);
-							break;
-						}
-					}
-				}
-				return cycle;
-			}
-			// In order: the extra copies are spread already; swap a rare clash with a later entry that fits
-			for (int pass = 0; pass < 3 && L > 2; ++pass) {
-				for (std::size_t i = 1; i < L; ++i) {
-					if (cycle[i] != cycle[i - 1]) {
-						continue;
-					}
-					for (std::size_t j = i + 2; j < L; ++j) {
-						if (cycle[j] != cycle[i - 1] && cycle[j] != cycle[i] && (i + 1 >= L || cycle[j] != cycle[i + 1]) &&
-							cycle[j - 1] != cycle[i] && (j + 1 >= L || cycle[j + 1] != cycle[i])) {
-							std::swap(cycle[i], cycle[j]);
-							break;
-						}
-					}
-				}
-			}
-			return cycle;
 		}
 
 		// Rotation as axis-angle (deg) + raw rows, for the sky-rotation study (HANDOFF session 7, step 2a).
@@ -222,11 +101,24 @@ namespace NSC
 				// session 11 review: own press edges. ButtonEvent::IsDown() is "pressed and held time 0"; on this
 				// VR input path a held key kept firing (the sky stepped back 5x a second while F7 was held).
 				for (auto e = *a_event; e; e = e->next) {
-					if (e->GetEventType() != RE::INPUT_EVENT_TYPE::kButton || e->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+					if (e->GetEventType() != RE::INPUT_EVENT_TYPE::kButton) {
 						continue;
 					}
-					auto       btn = static_cast<RE::ButtonEvent*>(e);
-					const auto code = btn->GetIDCode();
+					auto btn = static_cast<RE::ButtonEvent*>(e);
+					auto code = btn->GetIDCode();
+					// the MCM stores SKSE key codes: keyboard 0-255, mouse 256+, gamepad 266+
+					switch (e->GetDevice()) {
+					case RE::INPUT_DEVICE::kKeyboard:
+						break;
+					case RE::INPUT_DEVICE::kMouse:
+						code += SKSE::InputMap::kMacro_MouseButtonOffset;
+						break;
+					case RE::INPUT_DEVICE::kGamepad:
+						code = SKSE::InputMap::GamepadMaskToKeycode(code);
+						break;
+					default:
+						continue;
+					}
 					if (code >= down.size()) {
 						continue;
 					}
@@ -237,7 +129,8 @@ namespace NSC
 					if (down[code]) {
 						continue;  // still held: no repeat
 					}
-					down[code] = true;
+					// a wheel step has no release event
+					down[code] = code < SKSE::InputMap::kMacro_MouseWheelOffset || code >= SKSE::InputMap::kMacro_GamepadOffset;
 					if (code != st.keyNext && code != st.keyPrevious && code != st.keyPause) {
 						continue;
 					}
@@ -259,7 +152,7 @@ namespace NSC
 			}
 
 		private:
-			std::array<bool, 256>                                  down{};
+			std::array<bool, SKSE::InputMap::kMaxMacros> down{};
 		};
 
 		void ForEachGeometry(RE::NiAVObject* a_obj, const std::function<void(RE::BSGeometry*)>& a_fn)
@@ -461,7 +354,7 @@ namespace NSC
 	bool SkyController::TimedRotation() const
 	{
 		auto& st = Settings::Get();
-		return st.mode != Mode::kFixed && st.RealCycleSeconds() > 0.0f && st.debugCycleHours <= 0.0f;
+		return st.Rotates() && st.RealCycleSeconds() > 0.0f;
 	}
 
 	void SkyController::KeepPlace()
@@ -492,183 +385,163 @@ namespace NSC
 		}
 	}
 
-	const SkyDef* SkyController::Choose(std::int64_t& a_slotOut, bool a_commit) const
+	const SkyDef* SkyController::Choose(std::int64_t& a_slotOut) const
 	{
 		auto& st = Settings::Get();
 		auto& lib = SkyLibrary::Get();
-		auto  installed = lib.Find("installed");
 
-		auto calendar = RE::Calendar::GetSingleton();
-		const double days = calendar ? static_cast<double>(calendar->GetDaysPassed()) : 0.0;
-
-		// session 11 review: the hold freezes only the day-based part of the rotation until it is clicked off, so
-		// Next / Previous keep working while held (before, Choose returned the held sky, silently summed the
-		// presses, and the hold ended at the next day boundary = exactly when the rotation changes anyway).
-		(void)a_commit;
-		(void)days;
-		const std::int64_t base = held.load() ? heldBase.load() : DaySlot();
-		const std::int64_t slot = base + userOffset.load();
+		// "Keep this sky" freezes only the date-based part; Next / Previous (userOffset) keep working while held
+		const std::int64_t slot = (held.load() ? heldBase.load() : DaySlot()) + userOffset.load();
 		a_slotOut = slot;
 
+		auto installed = lib.Find("installed");
 		if (!st.enabled) {
 			return installed;
 		}
-		// session 24: nothing allowed = our stars without any image (the lore-friendly sky), not the installed sky
-		auto starsOnly = lib.Find("nsc_starsonly");
-		auto fallback = starsOnly ? starsOnly : installed;
 		auto pool = Eligible();
-		if (st.mode == Mode::kFixed) {
-			// session 24: a fixed sky that was unticked (or its family) no longer sticks; the rotation takes over
-			auto f = lib.Find(st.fixedSky);
-			if (f && std::ranges::find(pool, f) != pool.end()) {
-				// session 24: Next / Previous step from the fixed sky (they did nothing before = "stuck")
-				static std::string fixedSeen;
-				static int         fixedBase = 0;
-				if (fixedSeen != st.fixedSky) {
-					fixedSeen = st.fixedSky;
-					fixedBase = userOffset.load();
-				}
-				const auto n0 = static_cast<std::int64_t>(pool.size());
-				const auto i0 = static_cast<std::int64_t>(std::ranges::find(pool, f) - pool.begin());
-				return pool[static_cast<std::size_t>((((i0 + userOffset.load() - fixedBase) % n0) + n0) % n0)];
-			}
-			if (pool.empty()) {
-				return fallback;
-			}
-			return pool[static_cast<std::size_t>(((slot % static_cast<std::int64_t>(pool.size())) + static_cast<std::int64_t>(pool.size())) % static_cast<std::int64_t>(pool.size()))];
-		}
 		if (pool.empty()) {
-			return fallback;
-		}
-		const auto pmod = [](std::int64_t a, std::int64_t m) { return ((a % m) + m) % m; };
-		const auto isFav = [&](const SkyDef* p) { return st.IsFavourite(p->id); };
-
-		if (st.mode == Mode::kSequential || st.mode == Mode::kRandom) {
-			// one cycle = every allowed sky once + the favourites' extra copies (FavouriteCycle)
-			if (st.mode == Mode::kSequential) {
-				auto       cycle = FavouriteCycle(pool, isFav, st.favouriteWeight, false, 0, nullptr);
-				const auto L = static_cast<std::int64_t>(cycle.size());
-				return cycle[static_cast<std::size_t>(pmod(slot, L))];
-			}
-			auto       first = FavouriteCycle(pool, isFav, st.favouriteWeight, false, 0, nullptr);
-			const auto L = static_cast<std::int64_t>(first.size());
-			const auto cyc = slot >= 0 ? slot / L : (slot - L + 1) / L;
-			auto       prev = FavouriteCycle(pool, isFav, st.favouriteWeight, true, Mix(st.seed ^ static_cast<std::uint64_t>(cyc - 1)), nullptr);
-			auto       cycle = FavouriteCycle(pool, isFav, st.favouriteWeight, true, Mix(st.seed ^ static_cast<std::uint64_t>(cyc)),
-					  L > 1 ? &prev.back() : nullptr);
-			return cycle[static_cast<std::size_t>(pmod(slot, L))];
+			// session 24: nothing allowed = our stars without any image (the lore-friendly sky), not the installed sky
+			auto starsOnly = lib.Find("nsc_starsonly");
+			return starsOnly ? starsOnly : installed;
 		}
 		const auto n = static_cast<std::int64_t>(pool.size());
+		const auto isFav = [&](const SkyDef* p) { return st.IsFavourite(p->id); };
+		const auto weights = [&](bool a_seasons) {
+			const auto          calendar = RE::Calendar::GetSingleton();
+			const std::uint32_t month = calendar ? std::min<std::uint32_t>(calendar->GetMonth(), 11) : 0;
+			std::vector<double> w;
+			for (auto p : pool) {
+				w.push_back((a_seasons ? p->seasons[month] : 1.0) * (p->HasTag("rare") ? st.fantasyRarity : 1.0) * (isFav(p) ? st.favouriteWeight : 1.0));
+			}
+			return w;
+		};
 
 		switch (st.mode) {
-
+		case Mode::kFixed:
+			{
+				// one sky, never changed by time; Next / Previous step from it. A fixed sky that is not allowed (unticked)
+				// or not set = the first allowed sky.
+				const auto f = std::ranges::find(pool, lib.Find(st.fixedSky));
+				const auto i = f != pool.end() ? f - pool.begin() : 0;
+				return pool[static_cast<std::size_t>(PosMod(i + stepOffset.load(), n))];
+			}
 		case Mode::kPositional:
 			{
-				std::string target;
-				if (auto pc = RE::PlayerCharacter::GetSingleton(); pc) {
-					if (auto ws = pc->GetWorldspace(); ws) {
-						std::string id = ws->GetFormEditorID() ? ws->GetFormEditorID() : "";
-						if (id.empty() && ws->GetName()) {
-							id = ws->GetName();
-						}
-						std::ranges::transform(id, id.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-						if (auto it = st.positions.find("world_" + id); it != st.positions.end()) {
-							target = it->second;
-						}
+				// a sky or family set by hand in [Positions]: the exact worldspace, the hold, the land, the default
+				for (const auto& key : { "world_" + placeWorld, "hold_" + placeHold, "world_" + placeLand, std::string("default") }) {
+					const auto it = st.positions.find(key);
+					if (it == st.positions.end() || it->second.empty()) {
+						continue;
+					}
+					std::vector<const SkyDef*> fits;
+					std::ranges::copy_if(pool, std::back_inserter(fits), [&](auto p) { return p->id == it->second || p->pack == it->second; });
+					if (!fits.empty()) {
+						return fits[static_cast<std::size_t>(PosMod(stepOffset.load(), static_cast<std::int64_t>(fits.size())))];
 					}
 				}
-				if (target.empty()) {
-					if (auto it = st.positions.find("default"); it != st.positions.end()) {
-						target = it->second;
-					}
-				}
-				if (!target.empty()) {
-					if (auto f = lib.Find(target); f && std::ranges::find(pool, f) != pool.end()) {  // session 24: family must be on too
-						return f;
-					}
-					std::vector<const SkyDef*> fam;
-					for (auto p : pool) {
-						if (p->pack == target) {
-							fam.push_back(p);
-						}
-					}
-					if (!fam.empty()) {
-						return fam[static_cast<std::size_t>(pmod(slot, static_cast<std::int64_t>(fam.size())))];
-					}
-				}
-				// no match: shuffled order like Random
-				auto perm = Shuffled(pool.size(), Mix(st.seed ^ static_cast<std::uint64_t>(slot / n)));
-				return pool[perm[static_cast<std::size_t>(pmod(slot, n))]];
+				return pool[PlaceSky(placeHold, placeLand, pool.size(), stepOffset.load())];
 			}
-
 		case Mode::kPureRandom:
-			{
-				auto pick = [&](std::int64_t a_slot) -> std::size_t {
-					double total = 0.0;
-					std::vector<double> w(pool.size());
-					for (std::size_t i = 0; i < pool.size(); ++i) {
-						w[i] = (st.IsFavourite(pool[i]->id) ? st.favouriteWeight : 1.0) * (pool[i]->HasTag("rare") ? st.fantasyRarity : 1.0);
-						total += w[i];
-					}
-					if (total <= 0.0) {
-						return static_cast<std::size_t>(pmod(a_slot, n));
-					}
-					double r = (Mix(st.seed ^ 0xA5A5u ^ Mix(static_cast<std::uint64_t>(a_slot))) >> 11) * (1.0 / 9007199254740992.0) * total;
-					for (std::size_t i = 0; i < w.size(); ++i) {
-						if ((r -= w[i]) < 0.0) {
-							return i;
-						}
-					}
-					return w.size() - 1;
-				};
-				return pool[pick(slot)];
-			}
-
+			return pool[WeightedPick(weights(false), Mix(st.seed ^ 0xA5A5u ^ Mix(static_cast<std::uint64_t>(slot))))];
 		case Mode::kSeasonal:
-			{
-				const std::uint32_t month = calendar ? std::min<std::uint32_t>(calendar->GetMonth(), 11) : 0;
-				auto pick = [&](std::int64_t a_slot) -> std::size_t {
-					double total = 0.0;
-					std::vector<double> w(pool.size());
-					for (std::size_t i = 0; i < pool.size(); ++i) {
-						w[i] = pool[i]->seasons[month] * (pool[i]->HasTag("rare") ? st.fantasyRarity : 1.0) *
-							(st.IsFavourite(pool[i]->id) ? st.favouriteWeight : 1.0);
-						total += w[i];
-					}
-					if (total <= 0.0) {
-						return static_cast<std::size_t>(pmod(a_slot, n));
-					}
-					double r = (Mix(st.seed ^ Mix(static_cast<std::uint64_t>(a_slot))) >> 11) * (1.0 / 9007199254740992.0) * total;
-					for (std::size_t i = 0; i < w.size(); ++i) {
-						if ((r -= w[i]) < 0.0) {
-							return i;
-						}
-					}
-					return w.size() - 1;
-				};
-				auto i = pick(slot);
-				if (n > 1 && i == pick(slot - 1)) {  // no same sky two nights running
-					i = pick(slot + 0x10000);
-				}
-				return pool[i];
-			}
-
+			return pool[WeightedNoRepeat(weights(true), st.seed, slot)];
 		case Mode::kRandom:
+			{
+				// one cycle = every allowed sky once + the favourites' extra copies (FavouriteCycle)
+				const auto cycle = [&](std::int64_t a_cyc, const SkyDef* const* a_prevLast) {
+					return FavouriteCycle<const SkyDef*>(pool, isFav, st.favouriteWeight, true, Mix(st.seed ^ static_cast<std::uint64_t>(a_cyc)), a_prevLast);
+				};
+				const auto L = static_cast<std::int64_t>(FavouriteCycle<const SkyDef*>(pool, isFav, st.favouriteWeight, false, 0, nullptr).size());
+				const auto cyc = (slot - PosMod(slot, L)) / L;
+				const auto prev = cycle(cyc - 1, nullptr);
+				return cycle(cyc, L > 1 ? &prev.back() : nullptr)[static_cast<std::size_t>(PosMod(slot, L))];
+			}
+		case Mode::kSequential:
 		default:
 			{
-				// Shuffled cycle: each enabled sky once per cycle, no back-to-back repeat across cycles.
-				const auto cycle = static_cast<std::uint64_t>(slot >= 0 ? slot / n : (slot - n + 1) / n);
-				const auto pos = static_cast<std::size_t>(pmod(slot, n));
-				auto       perm = Shuffled(pool.size(), Mix(st.seed ^ cycle));
-				if (n > 1) {
-					auto prev = Shuffled(pool.size(), Mix(st.seed ^ (cycle - 1)));
-					if (perm.front() == prev.back()) {
-						std::swap(perm[0], perm[1]);
-					}
-				}
-				return pool[perm[pos]];
+				const auto cycle = FavouriteCycle<const SkyDef*>(pool, isFav, st.favouriteWeight, false, 0, nullptr);
+				return cycle[static_cast<std::size_t>(PosMod(slot, static_cast<std::int64_t>(cycle.size())))];
 			}
 		}
+	}
+
+	void SkyController::UpdatePlace()
+	{
+		auto pc = RE::PlayerCharacter::GetSingleton();
+		auto ws = pc && !held.load() ? pc->GetWorldspace() : nullptr;
+		if (!ws) {
+			return;  // indoors or held: the place stays what it was
+		}
+		auto root = ws;
+		while (root->parentWorld) {
+			root = root->parentWorld;  // the walled cities lie in Tamriel, with the same coordinates
+		}
+		const auto name = [](RE::TESWorldSpace* a_ws) { return Lower(a_ws->GetFormEditorID() ? a_ws->GetFormEditorID() : ""); };
+		std::string hold, land = name(root);
+		if (root->GetFormID() == 0x3C) {  // Tamriel
+			const auto pos = pc->GetPosition();
+			hold = kHolds[NearestHold(pos.x, pos.y, HoldIndex(placeHold))].name;
+		}
+		if (hold != placeHold || land != placeLand) {
+			logger::info("place: {} {}", land, hold.empty() ? "" : "(nearest hold capital: " + hold + ")");
+		}
+		placeWorld = name(ws);
+		placeHold = std::move(hold);
+		placeLand = std::move(land);
+	}
+
+	// A changed setting (another order, a sky ticked, a favourite) moves every slot to another sky. Shift the offset so
+	// the sky that was up or asked for stays, as long as it is still allowed; the rotation goes on from there.
+	void SkyController::KeepSky()
+	{
+		auto& st = Settings::Get();
+		if (!st.enabled || !st.Rotates() || targetId.empty()) {
+			return;
+		}
+		const auto pool = Eligible();
+		if (std::ranges::none_of(pool, [&](auto p) { return p->id == targetId; })) {
+			return;
+		}
+		const int  from = userOffset.load();
+		const int  reach = 8 * static_cast<int>(pool.size()) + 8;
+		for (int i = 0; i <= 2 * reach; ++i) {
+			std::int64_t slot = 0;
+			userOffset.store(from + (i % 2 ? (i + 1) / 2 : -(i / 2)));
+			if (auto s = Choose(slot); s && s->id == targetId) {
+				return;
+			}
+		}
+		userOffset.store(from);
+	}
+
+	void SkyController::ReloadSettings()
+	{
+		std::scoped_lock lock(StateLock());
+		auto&            st = Settings::Get();
+		const auto       mode = st.mode;
+		const auto       fixed = st.fixedSky;
+		const bool       ownStars = st.importedOwnStars;
+		st.Load();
+		if (st.mode != mode || st.fixedSky != fixed) {
+			stepOffset.store(0);
+		}
+		if (st.importedOwnStars != ownStars) {
+			rescan.store(true);  // the star layers are set when the sky list is read
+		}
+		UpdatePlace();
+		KeepSky();
+		forceApply.store(true);
+	}
+
+	void SkyController::ResetSession()
+	{
+		std::scoped_lock lock(StateLock());
+		if (held.load()) {
+			Hold(false);
+		}
+		paused = false;
+		cycleElapsed = 0.0f;
+		stepOffset.store(0);
 	}
 
 	RE::NiSourceTexture* SkyController::LoadTexture(const std::string& a_path)
@@ -1354,6 +1227,9 @@ namespace NSC
 		cache = std::move(keep);  // releases textures of the previous sky (VRAM stays at one sky)
 
 		applied = &a_sky;
+		if (Settings::Get().enabled) {
+			targetId = a_sky.id;
+		}
 		{
 			std::scoped_lock l(nameLock);
 			currentName = a_sky.name;
@@ -1394,7 +1270,10 @@ namespace NSC
 
 		if (rescan.exchange(false)) {  // ReloadSkies(): the sky list is rebuilt here, on the thread that uses it
 			applied = nullptr;
+			trans.fromSky = nullptr;
+			dip = {};
 			SkyLibrary::Get().Load();
+			KeepSky();
 			logger::info("skies rescanned: {} defined", SkyLibrary::Get().Skies().size());
 			forceApply.store(true);
 		}
@@ -1412,6 +1291,14 @@ namespace NSC
 			return cell && cell->IsInteriorCell();
 		}();
 		KeepPlace();
+		UpdatePlace();
+		if (auto cal = RE::Calendar::GetSingleton(); cal && Settings::Get().mode == Mode::kSeasonal) {
+			const auto month = static_cast<int>(cal->GetMonth());
+			if (lastMonth >= 0 && month != lastMonth) {
+				KeepSky();  // the new month's weights count from the next change on, not at midnight
+			}
+			lastMonth = month;
+		}
 		const bool  seen = a_stars->alpha > kSkySeenAlpha && !indoors;
 		const auto  tickNow = std::chrono::steady_clock::now();
 		const float frameDt = std::chrono::duration<float>(tickNow - lastTick).count();
@@ -1423,7 +1310,7 @@ namespace NSC
 			const auto  now = tickNow;
 			const float dt = frameDt;
 			lastTick = now;
-			const float secs = Settings::Get().mode == Mode::kFixed ? 0.0f : Settings::Get().RealCycleSeconds();
+			const float secs = Settings::Get().Rotates() ? Settings::Get().RealCycleSeconds() : 0.0f;
 			if (secs <= 0.0f || !Settings::Get().enabled || paused || held.load() || trans.active || dip.active) {  // session 24: Keep this sky stops the timer too
 				cycleElapsed = 0.0f;
 			} else {
@@ -1442,7 +1329,7 @@ namespace NSC
 					if (unseen) {
 						userOffset.fetch_add(1);  // no forced re-apply: that would cut to the new sky in plain view
 					} else {
-						RequestNext("auto-cycle");
+						Step(1, "auto-cycle");
 					}
 				}
 			}
@@ -1465,13 +1352,13 @@ namespace NSC
 		if (dip.active) {
 			dip.target = want;  // a new request mid-fade just changes where it goes
 			dip.slot = slot;
-			if (force || hidden) {
-				logger::info("dip fade: {} -> applied at once", force ? "forced re-apply" : "stars not visible");
+			if (hidden) {
+				logger::info("dip fade: stars not visible -> applied at once");
 				dip.active = false;
 			} else {
 				UpdateDip(frameDt, hidden);
 			}
-		} else if (want != applied && !force && !hidden && tmode == Transition::kVisible && NeedsDip(applied, want)) {
+		} else if (want != applied && !hidden && tmode == Transition::kVisible && NeedsDip(applied, want)) {
 			dip = { true, want, 1.0f, std::max(kMinTransitionSeconds, Settings::Get().transitionSeconds), slot };
 			logger::info("dip fade: [{}] -> [{}] over {:.0f} s (fade out, swap, fade in)", applied->id, want->id, dip.seconds);
 		}
@@ -1592,35 +1479,54 @@ namespace NSC
 		logger::info("hold tonight: {} (sky stays: {})", a_hold, CurrentSkyId());
 	}
 
-	void SkyController::RequestNext(std::string_view a_source)
+	void SkyController::Step(int a_dir, std::string_view a_source)
 	{
-		if (!Settings::Get().enabled) {
-			logger::info("request: next sky (from {}) ignored, Night Sky Cycler is switched off", a_source);
+		std::scoped_lock lock(StateLock());
+		auto&            st = Settings::Get();
+		const char*      what = a_dir > 0 ? "next" : "previous";
+		if (!st.enabled) {
+			logger::info("request: {} sky (from {}) ignored, Night Sky Cycler is switched off", what, a_source);
 			return;
 		}
-		const int off = userOffset.fetch_add(1) + 1;
+		// Always the same / By place: steps of their own, so they never carry over into the rotation
+		auto&        offset = st.Rotates() ? userOffset : stepOffset;
+		std::int64_t slot = 0;
+		auto         sky = Choose(slot);
+		const auto   before = sky;
+		// "Pure random" may draw the same sky again; a click must always show another one
+		const int    tries = a_source == "auto-cycle" || Eligible().size() < 2 ? 1 : 64;
+		for (int i = 0; i < tries && sky == before; ++i) {
+			offset.fetch_add(a_dir);
+			sky = Choose(slot);
+		}
+		targetId = sky ? sky->id : std::string{};
 		forceApply.store(true);
-		logger::info("request: next sky (from {}, offset {}{})", a_source, off,
-			"");
+		logger::info("request: {} sky (from {}, offset {}) -> [{}]", what, a_source, offset.load(), targetId);
 	}
 
-	void SkyController::RequestPrevious(std::string_view a_source)
+	std::string SkyController::TargetSkyId() const
 	{
-		if (!Settings::Get().enabled) {
-			logger::info("request: previous sky (from {}) ignored, Night Sky Cycler is switched off", a_source);
-			return;
+		std::scoped_lock lock(StateLock());
+		std::int64_t     slot = 0;
+		auto             s = Choose(slot);
+		return s ? s->id : std::string{};
+	}
+
+	std::string SkyController::PlaceName() const
+	{
+		std::scoped_lock lock(StateLock());
+		auto             s = placeHold.empty() ? placeLand : placeHold + " hold";
+		if (!s.empty()) {
+			s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
 		}
-		const int off = userOffset.fetch_sub(1) - 1;
-		forceApply.store(true);
-		logger::info("request: previous sky (from {}, offset {}{})", a_source, off,
-			"");
+		return s;
 	}
 
 	std::string SkyController::TargetSkyName() const
 	{
 		std::scoped_lock lock(StateLock());
 		std::int64_t     slot = 0;
-		auto             s = Choose(slot, false);
+		auto             s = Choose(slot);
 		return !Settings::Get().enabled ? std::string(kOffText) : s ? s->name : std::string{};
 	}
 

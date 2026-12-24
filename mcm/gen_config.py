@@ -47,13 +47,15 @@ FAMILIES = {
     'custom': 'Imported and custom skies',
     'imported': 'Other sky mods (imported)',     # session 15: tools/import_skies.py, every variant of every sky mod
 }
-ALWAYS = ['installed', 'custom']
+ALWAYS = ['installed', 'custom', 'imported']   # always a box, also when the importer's own MCM pages are not installed
+OTHERS = {'installed', 'custom', 'imported'}   # skies of other mods: off by default (same list: Settings::IsPackEnabled)
 HIDDEN_PACKS = {'test', '', 'stars'}  # stars = the built-in stars-only fallback (session 24)     # test packs never get a box (the kit ini turns old test packs off)
 FAMILY_HELP = {
-    'installed': 'The night sky of the mod you already use, as one of the choices.',
-    'custom': 'Skies you or other mods added under textures/sky/NightSkyCycler/custom.',
+    'installed': 'The night sky of the mod you already use, as one of the choices. Off by default.',
+    'custom': 'Skies you or other mods added. Off by default.',
+    'imported': 'The skies the optional Sky Importer made from your other sky mods. Off by default.',
 }
-MODES = ['Random', 'Seasonal', 'In order', 'Always the same', 'Positional', 'Pure random']
+MODES = ['Random', 'Seasonal', 'In order', 'Always the same', 'By place', 'Pure random']
 TRANSITIONS = ['Unseen', 'Immediate', 'Slow transition']
 STYLES = ["Sky's own", 'Soft fade']
 
@@ -204,29 +206,29 @@ def build(skies):
         toggle('Debug', 'bNotifySwitch', 'Show the sky name', 'A small "Sky: <name>" message whenever the sky changes. A change made during the day is announced when the stars come out.', False),
         empty(),
         header('Maintenance'),
-        button('Reload sky list', 'Re-read the sky definitions and your settings.', 'OnReloadSkies'),
-        button('Reset to defaults', 'Set every setting of these pages back to the default (asks first). Family and sky boxes: use their Enable all buttons.', 'OnResetDefaults'),
+        button('Reload sky list', 'Re-read the sky definitions and your settings.', 'OnReloadSkies', sid='sReload:Runtime'),
+        button('Reset to defaults', 'Set EVERYTHING back to the default: all pages, family and sky boxes, favourites and hotkeys. Click twice: the first click asks, the second one resets.', 'OnResetDefaults', sid='sReset:Runtime'),
         empty(),
         header('About'),
         value_text('Plugin version', 'sVersion:Runtime', 'Version of the Night Sky Cycler plugin.'),
         header('Test tools'),
         toggle('Debug', 'bVerbose', 'Verbose log', 'Write extra lines to NightSkyCycler.log.', False),
-        keymap('iKeyNext', 'Hotkey: next sky', 'Press a key to switch to the next sky. Escape clears it.'),
-        keymap('iKeyPrevious', 'Hotkey: previous sky', 'Press a key to switch to the previous sky. Escape clears it.'),
+        keymap('iKeyNext', 'Hotkey: next sky', 'Press a key (keyboard, mouse or gamepad) to switch to the next sky. Escape clears it.'),
+        keymap('iKeyPrevious', 'Hotkey: previous sky', 'Press a key (keyboard, mouse or gamepad) to switch to the previous sky. Escape clears it.'),
         keymap('iKeyPause', 'Hotkey: pause timed change', 'Press a key to pause or resume the change every N seconds / minutes. Escape clears it.'),
     ]))
 
     # 2 Rotation
     pages.append(page('Rotation', drivers(G_FIXED, G_POS, G_NOTFIXED, G_SEC, G_MIN, G_NIGHT) + [
         header('Order'),
-        enum('General', 'iMode', 'Order', 'In order = the list order. Random = every sky once before any repeats. Seasonal = favours skies whose object is best seen in that month of the real sky (the Skyrim months follow ours). Always the same = one sky (use the button below). Positional = by place (list in the INI). Pure random = may repeat.', 2, MODES),
+        enum('General', 'iMode', 'Order', 'In order = the list order. Random = every sky once before any repeats. Seasonal = favours skies whose object is best seen in that month of the real sky (the Skyrim months follow ours). Always the same = the sky shown when you choose it. By place = every hold and every other land has its own sky; it changes when you travel, not with time. Pure random = may repeat.', 2, MODES),
         only_if(G_NOTFIXED, enum('General', 'iChangeUnit', 'Change the sky in', 'Seconds or minutes = real time: each sky stays fully visible this long, counted after its transition and only while the night sky is visible (by day, indoors and in menus the timer waits, then goes on where it stopped). Nights = in-game nights; the change happens at midday.', 1, UNITS)),
-        only_if(G_SEC, slider('General', 'iEverySeconds', 'Change the sky every', 'Real seconds each sky stays (10 to 60). For longer, choose Minutes.', 30, 10, 60, 1, '{0} seconds', integer=True)),
+        only_if(G_SEC, slider('General', 'iEverySeconds', 'Change the sky every', 'Real seconds each sky stays (10 to 60), not counting the transition. For longer, choose Minutes.', 30, 10, 60, 1, '{0} seconds', integer=True)),
         only_if(G_MIN, slider('General', 'iEveryMinutes', 'Change the sky every', 'Real minutes each sky stays (1 to 120).', 1, 1, 120, 1, '{0} minutes', integer=True)),
         only_if(G_NIGHT, slider('General', 'iNightsPerSky', 'Change the sky every', 'In-game nights each sky stays (1 to 30).', 1, 1, 30, 1, '{0} night(s)', integer=True)),
         only_if(G_FIXED, value_text('Always show', 'sFixedName:Runtime', 'The sky shown every night in "Always the same".')),
-        button('Always show the current sky', 'Sets the order to "Always the same" with the sky shown now. Pick the sky first with Next / Previous on the Tonight page.', 'OnFixCurrent'),
-        only_if(G_POS, note('Positional list: see the INI', 'Which sky belongs to which place is a list in Data/MCM/Settings/NightSkyCycler.ini, section [Positions] (sDefault, sWorld_<worldspace>). Places without an entry use the rotation.')),
+        button('Always show the current sky', 'Sets the order to "Always the same" with the sky named on the Tonight page. Pick the sky first with Next / Previous on the Tonight page.', 'OnFixCurrent'),
+        only_if(G_POS, value_text('This place', 'sPlace:Runtime', 'By place: in Skyrim the nearest hold capital decides, so each of the nine holds has its own sky; Solstheim and other lands have one too. Next / Previous shift all places until you restart. To choose the skies yourself: section [Positions] in SKSE/Plugins/NightSkyCycler.ini.')),
         header('Favourites', pos=1),
         only_if(G_NOTFIXED, slider('Rotation', 'fFavouriteWeight', 'Favourites appear', 'How often a favourite sky comes up compared with the others, in every order. In order and Random: a favourite appears this many times per round, spread out, never twice in a row. 1 = no difference. Tick favourites on the family pages.', 2.0, 1.0, 4.0, 1.0, '{0}x')),
         only_if(G_NOTFIXED, note('Favourites: tick them on the', 'The family pages (Galaxies, Full colour nebulae, ...) have a Favourite box next to every sky.')),
@@ -237,8 +239,7 @@ def build(skies):
     csv = ','.join(fam_ids)
     c = [header('Sky families')]
     for p in fam_ids:
-        d('Packs', f'bPack_{p}', 1)
-        c.append(toggle('Packs', f'bPack_{p}', label(p), FAMILY_HELP.get(p, f'Allow the {label(p)} skies.'), True))
+        c.append(toggle('Packs', f'bPack_{p}', label(p), FAMILY_HELP.get(p, f'Allow the {label(p)} skies.'), p not in OTHERS))
     c += [header('All families', pos=1),
           button('Enable all families', 'Tick every family.', 'EnableList', ['Packs', 'bPack_', csv]),
           button('Disable all families', 'Untick every family: the sky then shows our stars only, with no image (the lore-friendly sky).', 'DisableList', ['Packs', 'bPack_', csv]),
@@ -277,7 +278,9 @@ def build(skies):
         slider('Stars', 'fDensity', 'Star density', 'Share of the fainter catalogue stars (magnitude 6.5 to 8.5) shown. The stars you can see with the naked eye always stay. Random, in steps of 12.5 %.', 100.0, 0.0, 100.0, 12.5, '{1}%'),
         slider('Stars', 'fFaintDensity', 'Faint star density', 'Share of the 80,000 tiny faint stars shown (magnitude 8.5 to 9.6). Random, in steps of 12.5 %.', 100.0, 0.0, 100.0, 12.5, '{1}%'),
         header('Sky image', pos=1),
-        slider('Look', 'fBrightness', 'Image brightness', 'Brightness of the galaxy and nebula image. 1.00 = as designed; lower = fainter.', 1.0, 0.1, 2.0, 0.05, '{2}x'),
+        slider('Look', 'fBrightness', 'Image brightness', 'Brightness of the galaxy and nebula image. 1.00 = as designed; lower = fainter. Not for "Your installed night sky", which is shown unchanged.', 1.0, 0.1, 2.0, 0.05, '{2}x'),
+        header('Skies of other mods'),
+        toggle('Imported', 'bOwnStars', 'Our stars on imported skies', 'On = skies from the Sky Importer keep their galaxy image and get our crisp, twinkling stars. Off = they show the star texture of their own mod. Stars-only imports always show their own stars.', True),
     ]))
 
     # Transitions
@@ -295,7 +298,7 @@ def build(skies):
     for p in fam_ids:   # the script shows these on the Tonight page (the DLL returns the family id)
         d('Families', f'sLabel_{p}', label(p))
     d('General', 'sFixedSky', '')
-    for k in ('sTonight', 'sFamily', 'sVersion', 'sHold', 'sFixedName'):
+    for k in ('sTonight', 'sFamily', 'sVersion', 'sHold', 'sFixedName', 'sPlace', 'sReset', 'sReload'):
         d('Runtime', k, '')
     return {'modName': 'NightSkyCycler', 'displayName': t('Night Sky Cycler'), 'minMcmVersion': 13,
             'cursorFillMode': 'topToBottom', 'pluginRequirements': ['NightSkyCycler.esp'], 'pages': pages}
@@ -303,7 +306,7 @@ def build(skies):
 
 def write_ini(path):
     out = ['; MCM Helper defaults for Night Sky Cycler (generated by mcm/gen_config.py). User values: Data\\MCM\\Settings\\NightSkyCycler.ini']
-    order = ['General', 'Events', 'Rotation', 'Packs', 'Skies', 'Favourites', 'Look', 'Anim', 'Twinkle', 'Stars', 'Transition',
+    order = ['General', 'Events', 'Rotation', 'Packs', 'Skies', 'Favourites', 'Look', 'Imported', 'Anim', 'Twinkle', 'Stars', 'Transition',
              'Debug', 'Families', 'Runtime']
     for sec in order:
         items = [(k, v) for (s, k), v in defaults.items() if s == sec]

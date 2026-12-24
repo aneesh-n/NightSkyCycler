@@ -28,13 +28,12 @@ namespace NSC::Papyrus
 		void PreviousSky(RE::StaticFunctionTag*) { SkyController::Get().RequestPrevious("mcm"); }
 		void ReloadSettings(RE::StaticFunctionTag*)
 		{
-			Settings::Get().Load();
-			SkyController::Get().RequestReapply();
+			SkyController::Get().ReloadSettings();
 		}
 		std::int32_t GetSkyCount(RE::StaticFunctionTag*) { return static_cast<std::int32_t>(SkyLibrary::Get().Count()); }
 		RE::BSFixedString GetCurrentFamily(RE::StaticFunctionTag*)
 		{
-			return SkyLibrary::Get().PackOf(SkyController::Get().CurrentSkyId());
+			return SkyLibrary::Get().PackOf(SkyController::Get().TargetSkyId());
 		}
 		RE::BSFixedString GetSkyIdAt(RE::StaticFunctionTag*, std::int32_t a_index)
 		{
@@ -48,7 +47,7 @@ namespace NSC::Papyrus
 		bool IsHeld(RE::StaticFunctionTag*) { return SkyController::Get().IsHeld(); }
 		void ReloadSkies(RE::StaticFunctionTag*)
 		{
-			Settings::Get().Load();
+			SkyController::Get().ReloadSettings();
 			SkyController::Get().RequestRescan();
 		}
 		RE::BSFixedString GetVersion(RE::StaticFunctionTag*) { return NSC_VERSION; }
@@ -56,6 +55,17 @@ namespace NSC::Papyrus
 		void Log(RE::StaticFunctionTag*, RE::BSFixedString a_msg) { logger::info("mcm: {}", a_msg.c_str()); }
 		// the sky that shows once the game runs again (the menu pauses the sky update)
 		RE::BSFixedString GetTargetSkyName(RE::StaticFunctionTag*) { return SkyController::Get().TargetSkyName(); }
+		RE::BSFixedString GetTargetSkyId(RE::StaticFunctionTag*) { return SkyController::Get().TargetSkyId(); }
+		std::vector<RE::BSFixedString> GetChangedSettings(RE::StaticFunctionTag*)
+		{
+			std::vector<RE::BSFixedString> out;
+			for (auto& s : Settings::ChangedFromDefault()) {
+				out.emplace_back(s);
+			}
+			return out;
+		}
+		RE::BSFixedString GetPlace(RE::StaticFunctionTag*) { return SkyController::Get().PlaceName(); }
+		void ResetSession(RE::StaticFunctionTag*) { SkyController::Get().ResetSession(); }
 	}
 
 	bool Register(RE::BSScript::IVirtualMachine* a_vm)
@@ -75,6 +85,10 @@ namespace NSC::Papyrus
 		a_vm->RegisterFunction("GetVersion"sv, kScript, GetVersion);
 		a_vm->RegisterFunction("Log"sv, kScript, Log);
 		a_vm->RegisterFunction("GetTargetSkyName"sv, kScript, GetTargetSkyName);
+		a_vm->RegisterFunction("GetTargetSkyId"sv, kScript, GetTargetSkyId);
+		a_vm->RegisterFunction("GetChangedSettings"sv, kScript, GetChangedSettings);
+		a_vm->RegisterFunction("GetPlace"sv, kScript, GetPlace);
+		a_vm->RegisterFunction("ResetSession"sv, kScript, ResetSession);
 		logger::info("papyrus natives registered");
 		return true;
 	}

@@ -12,6 +12,8 @@
 
 #include "SkyLibrary.h"
 
+#include "Settings.h"
+
 #include <fstream>
 #include <nlohmann/json.hpp>
 
@@ -139,6 +141,34 @@ namespace NSC
 		}
 	}
 
+	namespace
+	{
+		// MCM "Our stars on imported skies": an imported sky keeps its galaxy image and gets our catalogue stars and their
+		// twinkle (taken from one of our skies on the same mesh) instead of its star texture on the vanilla star sphere.
+		// A stars-only import (vanilla galaxy + its stars) is left alone: its stars are all it brings.
+		void UseOwnStars(SkyDef& a_sky, const std::vector<SkyDef>& a_all)
+		{
+			const auto layer = [](const SkyDef& a_s, std::string_view a_prefix) {
+				return std::ranges::find_if(a_s.layers, [&](auto& l) { return l.first.starts_with(a_prefix); });
+			};
+			const auto image = layer(a_sky, "nsc_gal");
+			if (layer(a_sky, "nsc_vstars") == a_sky.layers.end() || image == a_sky.layers.end() ||
+				image->second.contains("\\imported\\vanilla\\")) {
+				return;
+			}
+			const auto ours = std::ranges::find_if(a_all, [&](const SkyDef& a_s) {
+				return a_s.mesh == a_sky.mesh && layer(a_s, "nsc_stars") != a_s.layers.end();
+			});
+			if (ours == a_all.end()) {
+				return;
+			}
+			std::erase_if(a_sky.layers, [](auto& l) { return l.first.starts_with("nsc_vstars"); });
+			std::ranges::copy_if(ours->layers, std::back_inserter(a_sky.layers), [](auto& l) { return l.first.starts_with("nsc_stars"); });
+			std::ranges::copy_if(ours->anims, std::back_inserter(a_sky.anims), [](auto& a) { return a.isTwinkle; });
+			std::erase_if(a_sky.hide, [](auto& h) { return "nsc_stars0"sv.starts_with(h); });
+		}
+	}
+
 	std::string SkyLibrary::NormalizeTexturePath(std::string a_path)
 	{
 		std::ranges::replace(a_path, '/', '\\');
@@ -208,6 +238,12 @@ namespace NSC
 				}
 			} catch (const std::exception& ex) {
 				logger::error("bad sky file {}: {}", f.string(), ex.what());
+			}
+		}
+
+		if (Settings::Get().importedOwnStars) {
+			for (auto& s : fresh) {
+				UseOwnStars(s, fresh);
 			}
 		}
 
