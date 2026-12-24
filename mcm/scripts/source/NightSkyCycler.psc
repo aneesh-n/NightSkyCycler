@@ -44,5 +44,10 @@ string Function GetTargetSkyId() Global Native
 string[] Function GetChangedSettings() Global Native
 ; Ends "Keep this sky", the timer pause and the Next / Previous steps of "Always the same" and "By place".
 Function ResetSession() Global Native
+; Hotkeys: the plugin records the next key press itself (also while a menu is open). Result: 0 = still waiting, 1 = Escape.
+Function StartKeyCapture() Global Native
+Function StopKeyCapture() Global Native
+int Function GetCapturedKey() Global Native
+string Function GetKeyName(int a_code) Global Native
 ; "By place": the place the player is in ("Whiterun hold", or the worldspace outside Tamriel).
 string Function GetPlace() Global Native

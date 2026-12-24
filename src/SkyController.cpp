@@ -12,6 +12,8 @@
 
 #include "SkyController.h"
 
+#include "KeyCapture.h"
+
 #include "Rotation.h"
 #include "Settings.h"
 
@@ -95,7 +97,7 @@ namespace NSC
 			RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
 			{
 				auto& st = Settings::Get();
-				if (!a_event || (st.keyNext == 0 && st.keyPrevious == 0 && st.keyPause == 0)) {
+				if (!a_event) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				// session 11 review: own press edges. ButtonEvent::IsDown() is "pressed and held time 0"; on this
@@ -131,6 +133,9 @@ namespace NSC
 					}
 					// a wheel step has no release event
 					down[code] = code < SKSE::InputMap::kMacro_MouseWheelOffset || code >= SKSE::InputMap::kMacro_GamepadOffset;
+					if (KeyCapture::Offer(code)) {
+						continue;  // the MCM waits for a key: this press only sets the hotkey
+					}
 					if (code != st.keyNext && code != st.keyPrevious && code != st.keyPause) {
 						continue;
 					}
@@ -521,6 +526,7 @@ namespace NSC
 		const auto       mode = st.mode;
 		const auto       fixed = st.fixedSky;
 		const bool       ownStars = st.importedOwnStars;
+		const bool       enabled = st.enabled;
 		st.Load();
 		if (st.mode != mode || st.fixedSky != fixed) {
 			stepOffset.store(0);
@@ -530,7 +536,9 @@ namespace NSC
 		}
 		UpdatePlace();
 		KeepSky();
-		forceApply.store(true);
+		if (st.enabled != enabled) {
+			forceApply.store(true);  // on / off shows at once; any other change keeps to "When the sky changes" (Unseen waits)
+		}
 	}
 
 	void SkyController::ResetSession()

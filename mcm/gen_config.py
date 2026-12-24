@@ -139,10 +139,11 @@ def enum(section, key, label, help, default, options, pos=None):
                'valueOptions': {'options': [t(o) for o in options], 'sourceType': 'ModSettingInt', 'defaultValue': default}}, pos)
 
 
-def keymap(key, label, help, pos=None):
+def hotkey(key, label, help):
+    """a line showing the key; a click makes the plugin record the next key press (SkyUI's keymap prompt fails in VR)"""
     d('Debug', key, 0)
-    return at({'id': ident('Debug', key), 'text': t(label), 'type': 'keymap', 'help': t(help), 'ignoreConflicts': False,
-               'valueOptions': {'sourceType': 'ModSettingInt', 'defaultValue': 0}}, pos)
+    return button(label, help + ' Click the line, then press a key on the keyboard, mouse or gamepad within 15 seconds. '
+                  'Click it twice for no key.', 'On' + key[1:], sid=f's{key[1:]}:Runtime')
 
 
 # group conditions: a hiddenToggle (PropertyValueBool on the config script) drives each group
@@ -201,6 +202,10 @@ def build(skies):
         button('Show next sky', 'Switch to the next sky. It arrives with a slow transition when you close the menu.', 'OnNextSky'),
         button('Show previous sky', 'Go back to the sky before this one.', 'OnPreviousSky'),
         button('Keep this sky', 'Pause the nightly rotation: the sky stays until you click again. Next / Previous still work. Ends when the game is restarted.', 'OnHoldTonight', sid='sHold:Runtime'),
+        header('Hotkeys'),
+        hotkey('iKeyNext', 'Next sky', 'Switches to the next sky.'),
+        hotkey('iKeyPrevious', 'Previous sky', 'Goes back to the sky before.'),
+        hotkey('iKeyPause', 'Pause the timed change', 'Pauses or resumes the change every N seconds / minutes (not the change by nights).'),
         header('Switches', pos=1),
         toggle('General', 'bEnabled', 'Night Sky Cycler enabled', 'Off = the plugin does nothing and your installed night sky is shown unchanged.', True),
         toggle('Debug', 'bNotifySwitch', 'Show the sky name', 'A small "Sky: <name>" message whenever the sky changes. A change made during the day is announced when the stars come out.', False),
@@ -213,9 +218,6 @@ def build(skies):
         value_text('Plugin version', 'sVersion:Runtime', 'Version of the Night Sky Cycler plugin.'),
         header('Test tools'),
         toggle('Debug', 'bVerbose', 'Verbose log', 'Write extra lines to NightSkyCycler.log.', False),
-        keymap('iKeyNext', 'Hotkey: next sky', 'Press a key (keyboard, mouse or gamepad) to switch to the next sky. Escape clears it.'),
-        keymap('iKeyPrevious', 'Hotkey: previous sky', 'Press a key (keyboard, mouse or gamepad) to switch to the previous sky. Escape clears it.'),
-        keymap('iKeyPause', 'Hotkey: pause timed change', 'Press a key to pause or resume the change every N seconds / minutes. Escape clears it.'),
     ]))
 
     # 2 Rotation
@@ -286,7 +288,7 @@ def build(skies):
     # Transitions
     pages.append(page('Transitions', drivers(G_VIS) + [
         header('Changing the sky'),
-        enum('General', 'iTransition', 'When the sky changes', 'Visible = the new sky arrives with a slow transition you can watch (default). Unseen = the sky is swapped only while no stars show (day, interiors, loading). Immediate = at once, for testing.', 2, TRANSITIONS),
+        enum('General', 'iTransition', 'When the sky changes', 'Visible = the new sky arrives with a slow transition you can watch (default). Unseen = the sky is swapped only while no stars show (day, interiors, loading); Next and Previous still switch at once. Immediate = at once, for testing.', 2, TRANSITIONS),
         only_if(G_VIS, enum('Transition', 'iStyle', 'Style', "Each sky's own style = wipe, rise, set or split, as the sky defines it. Soft fade = the whole sky fades at once.", 0, STYLES)),
         only_if(G_VIS, slider('Transition', 'fSeconds', 'Duration', 'How long a visible transition takes (5 to 60 seconds).', 20.0, 5.0, 60.0, 1.0, '{0} seconds')),
         header('Notes', pos=1),
@@ -298,7 +300,7 @@ def build(skies):
     for p in fam_ids:   # the script shows these on the Tonight page (the DLL returns the family id)
         d('Families', f'sLabel_{p}', label(p))
     d('General', 'sFixedSky', '')
-    for k in ('sTonight', 'sFamily', 'sVersion', 'sHold', 'sFixedName', 'sPlace', 'sReset', 'sReload'):
+    for k in ('sTonight', 'sFamily', 'sVersion', 'sHold', 'sFixedName', 'sPlace', 'sReset', 'sReload', 'sKeyNext', 'sKeyPrevious', 'sKeyPause'):
         d('Runtime', k, '')
     return {'modName': 'NightSkyCycler', 'displayName': t('Night Sky Cycler'), 'minMcmVersion': 13,
             'cursorFillMode': 'topToBottom', 'pluginRequirements': ['NightSkyCycler.esp'], 'pages': pages}

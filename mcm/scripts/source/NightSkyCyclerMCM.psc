@@ -28,6 +28,10 @@ bool Property pGrpEveryNight = false Auto      ; not fixed and iChangeUnit = 2 (
 
 bool resetAsked = false    ; "Reset to defaults" was clicked once and waits for the second click
 
+string keyWaiting = ""     ; the hotkey setting that waits for a key press ("" = none)
+int keyTurn = 0            ; a new click, another page or closing the menu ends the wait of the click before
+float keySetTime = 0.0     ; Enter or E as a hotkey also clicks the line again: that click is ignored
+
 ; ---------------------------------------------------------------- logging
 
 Function L(string a_msg)
@@ -60,12 +64,14 @@ Event OnConfigOpen()
 EndEvent
 
 Event OnConfigClose()
+	StopKeyWait()
 	L("menu closed")
 EndEvent
 
 Event OnPageSelect(string a_page)
 	L("page '" + a_page + "'")
 	resetAsked = false
+	StopKeyWait()
 	SetModSettingString("sReload:Runtime", "Click")
 	Refresh()
 EndEvent
@@ -132,6 +138,9 @@ Function Refresh()
 	else
 		SetModSettingString("sReset:Runtime", "Click")
 	endif
+	SetModSettingString("sKeyNext:Runtime", KeyText("iKeyNext:Debug"))
+	SetModSettingString("sKeyPrevious:Runtime", KeyText("iKeyPrevious:Debug"))
+	SetModSettingString("sKeyPause:Runtime", KeyText("iKeyPause:Debug"))
 	if mode == 4
 		SetModSettingString("sPlace:Runtime", NightSkyCycler.GetPlace())
 	endif
@@ -175,6 +184,88 @@ Function OnHoldTonight()
 	bool hold = !NightSkyCycler.IsHeld()
 	NightSkyCycler.HoldTonight(hold)
 	L("button: keep this sky = " + hold)
+	Refresh()
+	RefreshMenu()
+EndFunction
+
+; Hotkeys. No keymap control: its "press a key" prompt never answers in VR. Click, press a key; click twice = no key.
+Function OnKeyNext()
+	SetKey("iKeyNext:Debug")
+EndFunction
+
+Function OnKeyPrevious()
+	SetKey("iKeyPrevious:Debug")
+EndFunction
+
+Function OnKeyPause()
+	SetKey("iKeyPause:Debug")
+EndFunction
+
+string Function KeyText(string a_id)
+	if keyWaiting == a_id
+		return "Press a key..."
+	endif
+	return NightSkyCycler.GetKeyName(GetModSettingInt(a_id))
+EndFunction
+
+Function StopKeyWait()
+	keyTurn += 1
+	keyWaiting = ""
+	NightSkyCycler.StopKeyCapture()
+EndFunction
+
+Function SetKey(string a_id)
+	float since = Utility.GetCurrentRealTime() - keySetTime   ; negative = set in an earlier game session
+	if since >= 0.0 && since < 1.0
+		return
+	endif
+	bool clear = keyWaiting == a_id
+	StopKeyWait()
+	if clear
+		SaveKey(a_id, 0)
+		return
+	endif
+	int turn = keyTurn
+	keyWaiting = a_id
+	Refresh()
+	RefreshMenu()
+	NightSkyCycler.StartKeyCapture()
+	int code = 0
+	float until = Utility.GetCurrentRealTime() + 15.0
+	while code == 0 && turn == keyTurn && Utility.GetCurrentRealTime() < until
+		Utility.WaitMenuMode(0.1)
+		code = NightSkyCycler.GetCapturedKey()
+	endwhile
+	if turn != keyTurn
+		return
+	endif
+	StopKeyWait()
+	if code > 1
+		keySetTime = Utility.GetCurrentRealTime()
+		SaveKey(a_id, code)
+	else
+		L("button: hotkey " + a_id + " unchanged (no key or Escape)")
+		Refresh()
+		RefreshMenu()
+	endif
+EndFunction
+
+; one key does one thing: it is taken away from the other two
+Function SaveKey(string a_id, int a_code)
+	string[] ids = new string[3]
+	ids[0] = "iKeyNext:Debug"
+	ids[1] = "iKeyPrevious:Debug"
+	ids[2] = "iKeyPause:Debug"
+	int i = 0
+	while i < 3
+		if a_code != 0 && ids[i] != a_id && GetModSettingInt(ids[i]) == a_code
+			SetModSettingInt(ids[i], 0)
+		endif
+		i += 1
+	endwhile
+	SetModSettingInt(a_id, a_code)
+	L("button: hotkey " + a_id + " = " + a_code + " (" + NightSkyCycler.GetKeyName(a_code) + ")")
+	NightSkyCycler.ReloadSettings()
 	Refresh()
 	RefreshMenu()
 EndFunction

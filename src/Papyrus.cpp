@@ -12,6 +12,7 @@
 
 #include "Papyrus.h"
 
+#include "KeyCapture.h"
 #include "Settings.h"
 #include "SkyController.h"
 #include "SkyLibrary.h"
@@ -65,6 +66,13 @@ namespace NSC::Papyrus
 			return out;
 		}
 		RE::BSFixedString GetPlace(RE::StaticFunctionTag*) { return SkyController::Get().PlaceName(); }
+		void StartKeyCapture(RE::StaticFunctionTag*) { KeyCapture::Start(); }
+		void StopKeyCapture(RE::StaticFunctionTag*) { KeyCapture::Stop(); }
+		std::int32_t GetCapturedKey(RE::StaticFunctionTag*) { return static_cast<std::int32_t>(KeyCapture::Result()); }
+		RE::BSFixedString GetKeyName(RE::StaticFunctionTag*, std::int32_t a_code)
+		{
+			return KeyCapture::Name(a_code > 1 ? static_cast<std::uint32_t>(a_code) : 0);
+		}
 		void ResetSession(RE::StaticFunctionTag*) { SkyController::Get().ResetSession(); }
 	}
 
@@ -88,6 +96,10 @@ namespace NSC::Papyrus
 		a_vm->RegisterFunction("GetTargetSkyId"sv, kScript, GetTargetSkyId);
 		a_vm->RegisterFunction("GetChangedSettings"sv, kScript, GetChangedSettings);
 		a_vm->RegisterFunction("GetPlace"sv, kScript, GetPlace);
+		a_vm->RegisterFunction("StartKeyCapture"sv, kScript, StartKeyCapture);
+		a_vm->RegisterFunction("StopKeyCapture"sv, kScript, StopKeyCapture);
+		a_vm->RegisterFunction("GetCapturedKey"sv, kScript, GetCapturedKey);
+		a_vm->RegisterFunction("GetKeyName"sv, kScript, GetKeyName);
 		a_vm->RegisterFunction("ResetSession"sv, kScript, ResetSession);
 		logger::info("papyrus natives registered");
 		return true;

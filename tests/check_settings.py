@@ -95,6 +95,12 @@ def main():
         key, sec = sid.split(":")
         if (sec, key) not in G.defaults:
             bad.append(f"script uses {sid}, which has no default in settings.ini")
+    # hotkeys are set by the script: they need a default (Reset) and no keymap control (its prompt fails in VR)
+    for k in ("iKeyNext", "iKeyPrevious", "iKeyPause"):
+        if ("Debug", k) not in G.defaults or f'"{k}:Debug"' not in psc:
+            bad.append(f"hotkey {k}: no default or not set by the script")
+    if any(c["type"] == "keymap" for p in cfg["pages"] for c in p["content"]):
+        bad.append("keymap control: SkyUI's key prompt does not work in VR, use hotkey()")
     bad += G.check(cfg)
     print(f"settings: {len(ids)} MCM controls, {len(read)} keys read by the plugin")
     print("\n".join("  PROBLEM " + b for b in bad) or "  all fit")
