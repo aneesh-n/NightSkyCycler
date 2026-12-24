@@ -1,8 +1,8 @@
 # Building Night Sky Cycler
 
-Everything needed is in this source package. Source code of the libraries is in `extern/` and `deps/`; the remaining
-small libraries (spdlog, DirectXMath, DirectXTK, rapidcsv, xbyak, SimpleIni, nlohmann/json) are fetched by vcpkg at the
-versions pinned by `builtin-baseline` in `vcpkg.json`.
+Clone with the library: `git clone --recursive https://github.com/aneesh-n/NightSkyCycler`. To build the source of one
+release, check out its tag (`v<version>`). The version number is only in `CMakeLists.txt`. The small libraries (spdlog,
+DirectXMath, DirectXTK, rapidcsv, xbyak, SimpleIni, nlohmann/json) are fetched by vcpkg at the versions pinned by `builtin-baseline` in `vcpkg.json`.
 
 ## NightSkyCycler.dll
 
@@ -11,15 +11,15 @@ Needs Visual Studio 2022 Build Tools (C++ desktop workload, CMake, Ninja), git, 
 
 In an "x64 Native Tools Command Prompt for VS 2022", in this folder:
 
-    cmake --preset release -DFETCHCONTENT_SOURCE_DIR_COMMONLIB_SHARED=%CD%/deps/commonlib-shared -DFETCHCONTENT_SOURCE_DIR_HDE64=%CD%/deps/minhook
+    cmake --preset release
     cmake --build --preset release
 
-Leave out the two `-D` options and CMake downloads the same versions itself. The result is
+`build.ps1` does the same from any PowerShell window. CMake downloads commonlib-shared and MinHook at the versions
+CommonLibSSE-NG asks for. The result is
 `dist/NightSkyCycler/SKSE/Plugins/NightSkyCycler.dll`; copy it over the one in the installed mod.
 
-CommonLibSSE-NG is v20.3.0 (commit 97305fa8b05d74f30ed8e53e584954b727f67629), unmodified, from
-https://github.com/alandtse/CommonLibSSE-NG. Its few .ps1/.cmd helper scripts (formatting, update) are left out because
-Nexus Mods does not accept script files in uploads; the build does not use them.
+CommonLibSSE-NG (submodule in `extern/`) is v20.3.0 (commit 97305fa8b05d74f30ed8e53e584954b727f67629), unmodified, from
+https://github.com/alandtse/CommonLibSSE-NG.
 
 ## MCM
 
