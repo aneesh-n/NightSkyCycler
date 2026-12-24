@@ -25,6 +25,7 @@ namespace NSC
 		// MCM 1.00 = these; the old look = brightness 1.18, twinkle strength 1.13.
 		constexpr float kStarBrightBase = 0.85f;        // our point stars (not the imported star layers)
 		constexpr float kTwinkleBase = 0.90f;           // 0.75 was a bit too weak (user); the deepest level (45 %) shows briefly
+		constexpr auto  kOffText = "Night Sky Cycler is OFF (see Switches)";  // MCM Tonight page: why Next does nothing
 		constexpr float kSkySeenAlpha = 0.15f;          // star alpha above which the night sky counts as visible (timer, labels)
 
 		// session 17: which of the 8 random star groups of a set stay (density) / twinkle (share). Two different
@@ -437,6 +438,8 @@ namespace NSC
 				out.push_back(&s);
 			}
 		}
+		// the installed sky comes last: as the first entry it was all a new user saw at first ("the mod does nothing")
+		std::ranges::stable_partition(out, [](const SkyDef* a_s) { return a_s->id != "installed"; });
 		return out;
 	}
 
@@ -1421,7 +1424,7 @@ namespace NSC
 			const float dt = frameDt;
 			lastTick = now;
 			const float secs = Settings::Get().mode == Mode::kFixed ? 0.0f : Settings::Get().RealCycleSeconds();
-			if (secs <= 0.0f || paused || held.load() || trans.active || dip.active) {  // session 24: Keep this sky stops the timer too
+			if (secs <= 0.0f || !Settings::Get().enabled || paused || held.load() || trans.active || dip.active) {  // session 24: Keep this sky stops the timer too
 				cycleElapsed = 0.0f;
 			} else {
 				// "Unseen" swaps: the next sky is already chosen and waits for the day, so the timer waits too
@@ -1591,6 +1594,10 @@ namespace NSC
 
 	void SkyController::RequestNext(std::string_view a_source)
 	{
+		if (!Settings::Get().enabled) {
+			logger::info("request: next sky (from {}) ignored, Night Sky Cycler is switched off", a_source);
+			return;
+		}
 		const int off = userOffset.fetch_add(1) + 1;
 		forceApply.store(true);
 		logger::info("request: next sky (from {}, offset {}{})", a_source, off,
@@ -1599,6 +1606,10 @@ namespace NSC
 
 	void SkyController::RequestPrevious(std::string_view a_source)
 	{
+		if (!Settings::Get().enabled) {
+			logger::info("request: previous sky (from {}) ignored, Night Sky Cycler is switched off", a_source);
+			return;
+		}
 		const int off = userOffset.fetch_sub(1) - 1;
 		forceApply.store(true);
 		logger::info("request: previous sky (from {}, offset {}{})", a_source, off,
@@ -1610,13 +1621,13 @@ namespace NSC
 		std::scoped_lock lock(StateLock());
 		std::int64_t     slot = 0;
 		auto             s = Choose(slot, false);
-		return s ? s->name : std::string{};
+		return !Settings::Get().enabled ? std::string(kOffText) : s ? s->name : std::string{};
 	}
 
 	std::string SkyController::CurrentSkyName() const
 	{
-		std::scoped_lock l(nameLock);
-		return currentName;
+		std::scoped_lock l(StateLock(), nameLock);
+		return !Settings::Get().enabled && currentId == "installed" ? std::string(kOffText) : currentName;
 	}
 
 	std::string SkyController::CurrentSkyId() const
